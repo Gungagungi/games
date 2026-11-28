@@ -535,7 +535,9 @@ func _on_enemy_died(at: Vector3, col: Color, size: float) -> void:
 	Shapes.burst(self, at, col, 22, 9.0, 0.22 * (size / 2.0))
 
 func _on_float_text(at: Vector3, text: String, col: Color) -> void:
-	if GameState.smoke_test:
+	# Plafond : sous la salve en éventail, des dizaines de chiffres à la fois
+	# ne se lisent plus et chacun est un Label3D à mettre en page.
+	if GameState.smoke_test or FloatText.alive >= FloatText.MAX_ALIVE:
 		return
 	var ft := FloatText.new(text, col)
 	ft.position = at + Vector3(randf_range(-0.3, 0.3), 0, randf_range(-0.3, 0.3))

@@ -65,16 +65,33 @@ static func pivot(parent: Node3D, pos: Vector3) -> Node3D:
 	parent.add_child(n)
 	return n
 
+## Maillages et matériaux des gerbes, partagés d'une gerbe à l'autre : une
+## gerbe part à chaque coup au but, en créer de neufs à chaque fois pesait.
+static var _burst_meshes: Dictionary = {}
+static var _burst_mats: Dictionary = {}
+
+static func _burst_mesh(size: float) -> BoxMesh:
+	var key := snappedf(size, 0.01)
+	if not _burst_meshes.has(key):
+		var mesh := BoxMesh.new()
+		mesh.size = Vector3.ONE * key
+		_burst_meshes[key] = mesh
+	return _burst_meshes[key]
+
+static func _burst_mat(color: Color, glow: bool) -> StandardMaterial3D:
+	var key := "%s|%s" % [color.to_html(), glow]
+	if not _burst_mats.has(key):
+		_burst_mats[key] = glow_mat(color, 2.5) if glow else mat(color, 0.2, 0.6)
+	return _burst_mats[key]
+
 ## Gerbe d'éclats à usage unique, libérée d'elle-même.
 static func burst(parent: Node, at: Vector3, color: Color, amount := 18, speed := 7.0,
 		size := 0.18, glow := false) -> void:
 	if GameState.smoke_test:
 		return
 	var p := CPUParticles3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3.ONE * size
-	p.mesh = mesh
-	p.material_override = glow_mat(color, 2.5) if glow else mat(color, 0.2, 0.6)
+	p.mesh = _burst_mesh(size)
+	p.material_override = _burst_mat(color, glow)
 	p.amount = amount
 	p.lifetime = 0.7
 	p.one_shot = true
