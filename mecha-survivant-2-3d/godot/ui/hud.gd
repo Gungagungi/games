@@ -38,6 +38,7 @@ func _draw() -> void:
 		return
 	_draw_crosshair(vp * 0.5)
 	_draw_top_left()
+	_draw_boss_bar(vp)
 	_draw_bars(vp, mech)
 	if not GameState.touch_mode:
 		_draw_skills(Vector2(24, vp.y - 24 - SLOT - 92), mech)
@@ -84,12 +85,47 @@ func _text(pos: Vector2, s: String, size: int, col: Color) -> void:
 	draw_string(_font, pos, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
 
 func _draw_top_left() -> void:
-	_text(Vector2(24, 42), "VAGUE %d / %d" % [GameState.wave, GameState.FINAL_WAVE], 30, Color(1, 0.85, 0.5))
+	var head := "VAGUE %d / %d" % [GameState.wave, GameState.FINAL_WAVE]
+	if GameState.crystal_training:
+		head = "ENTRAÎNEMENT"
+	elif GameState.special_level:
+		head = "NIVEAU SPÉCIAL"
+	_text(Vector2(24, 42), head, 30, Color(1, 0.85, 0.5))
 	_text(Vector2(24, 68), "%d détruits  ·  %d restants" % [game.kills, game.waves.remaining()],
 		18, Color(1, 1, 1, 0.85))
+	var pts := "%s  ·  %d pts" % [Skins.get_skin(game.mech.skin_index)["name"], Progress.points]
+	if game.counts_points():
+		pts += "  (+%d)" % game.run_points
+	_text(Vector2(24, 90), pts, 15, Color(0.7, 0.9, 1.0, 0.9))
 	var powers := UpgradeManager.summary()
 	if powers != "":
-		_text(Vector2(24, 92), powers, 15, Color(0.85, 0.8, 0.65, 0.9))
+		_text(Vector2(24, 112), powers, 15, Color(0.85, 0.8, 0.65, 0.9))
+
+## Barre du boss en haut au centre : nom, phase, vie de la phase en cours.
+func _draw_boss_bar(vp: Vector2) -> void:
+	var raw: Variant = game.waves.boss
+	if raw == null or not is_instance_valid(raw):
+		return
+	var b := raw as Boss
+	if not b.alive or not b.is_inside_tree():
+		return
+	# Écran large : centrée en haut, entre le texte de gauche et le radar.
+	# Étroit (téléphone) : sous le texte de gauche, à côté du radar.
+	var w := 560.0
+	var x := (vp.x - w) * 0.5
+	var y := 46.0
+	if vp.x < 1100.0:
+		x = 24.0
+		w = maxf(160.0, vp.x - x - RADAR_SIZE * 2.0 - 60.0)
+		y = 146.0
+	var label := b.display_name
+	if b.phase_count() > 1:
+		label += "   ·   PHASE %d / %d" % [b.phase + 1, b.phase_count()]
+	_text(Vector2(x, y - 8), label, 20, b.bar_color.lightened(0.3))
+	var r := Rect2(x, y, w, 16)
+	draw_rect(r.grow(2), Color(0, 0, 0, 0.7))
+	draw_rect(r, Color(0.08, 0.06, 0.08, 0.9))
+	draw_rect(Rect2(r.position, Vector2(w * b.hp_ratio(), r.size.y)), b.bar_color)
 
 func _bar(rect: Rect2, ratio: float, col: Color, label: String) -> void:
 	draw_rect(rect.grow(2), Color(0, 0, 0, 0.6))
@@ -115,10 +151,10 @@ func _draw_bars(vp: Vector2, mech: Mech) -> void:
 ## Compétences actives (v2 : `skill_bar.gd`) : icône, touche, voile de
 ## recharge qui descend, cadre doré quand elle est prête.
 func _draw_skills(origin: Vector2, mech: Mech) -> void:
-	var slots := [["speed", "MAJ", mech.dash_cd / Mech.DASH_COOLDOWN, mech.can_dash(), mech.dash_cd]]
+	var slots := [["speed", "MAJ", mech.dash_cd / maxf(mech.dash_cooldown, 0.01), mech.can_dash(), mech.dash_cd]]
 	slots.append(["firerate", "T  " + ("AUTO" if game.auto_fire else "MANUEL"), 0.0, game.auto_fire, 0.0])
 	if mech.aoe_unlocked:
-		slots.append(["aoe", "F", mech.aoe_cd / Mech.AOE_COOLDOWN, mech.aoe_cd <= 0.0, mech.aoe_cd])
+		slots.append(["aoe", "F", mech.aoe_cd / maxf(mech.aoe_cooldown, 0.01), mech.aoe_cd <= 0.0, mech.aoe_cd])
 	for i in slots.size():
 		var s: Array = slots[i]
 		var r := Rect2(origin + Vector2(i * (SLOT + 10), 0), Vector2(SLOT, SLOT))
@@ -170,6 +206,9 @@ func _draw_radar(center: Vector2) -> void:
 		var col := Color(1, 0.3, 0.2) if behind else Color(1, 0.75, 0.3)
 		if e is Shade and e.is_damage_immune():
 			col.a = 0.4
+		if e.is_boss:
+			col = (e as Boss).bar_color
+			r = 7.0 if p.length() <= RADAR_SIZE - 8 else 4.0
 		draw_circle(center + p, r, col)
 	draw_colored_polygon(PackedVector2Array([center + Vector2(0, -6), center + Vector2(4, 4),
 		center + Vector2(-4, 4)]), Color(0.5, 1, 1))

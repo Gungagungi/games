@@ -9,6 +9,11 @@ extends Node3D
 ## - le torse (et ses deux canons) suit la caméra, donc la visée.
 ## Pas de physique : `step()` renvoie le déplacement voulu, `main.gd` le fait
 ## glisser le long des murs (`Village.move_circle`).
+##
+## Skins (`Skins`) : couleurs et pièces du modèle (`apply_skin`), et bonus de
+## stats appliqués à chaque remise à zéro (`reset_stats`). Le skin 1 garde les
+## stats de la v2 à l'identique ; les constantes ci-dessous sont ses valeurs,
+## les variables `dash_*`, `aoe_*`… celles du skin équipé.
 
 const PX := Units.PX
 const BASE_SPEED := 156.0 * PX
@@ -41,6 +46,19 @@ var bullet_damage := 12.0
 var fire_interval := 24.0 / 60.0
 var multi_shot := 1
 var aoe_unlocked := false
+
+# Stats que le skin module (valeurs de la v2 pour le skin 1).
+var skin_index := 0
+var dash_cooldown := DASH_COOLDOWN
+var dash_invuln := DASH_INVULN
+var dash_cost := DASH_COST
+var stamina_regen := STAMINA_REGEN
+var shield_regen := SHIELD_REGEN
+var aoe_cooldown := AOE_COOLDOWN
+var aoe_radius := AOE_RADIUS
+var aoe_damage := AOE_DAMAGE
+var hp_regen := 0.0
+var burn_factor := 1.0
 
 var invuln := 0.0
 var burn_time := 0.0
@@ -75,20 +93,58 @@ var _hurt_flash := 0.0
 var _shield_flash := 0.0
 var _recoil: Array[float] = [0.0, 0.0]
 var _flash_t: Array[float] = [0.0, 0.0]
+var _spinners: Array[Node3D] = []
+var _halo: Node3D
+var _lamp: SpotLight3D
+
+## Le mech du joueur, s'il y en a un dans l'arbre.
+static func find(tree: SceneTree) -> Mech:
+	return tree.get_first_node_in_group("player") as Mech
+
+func flat() -> Vector2:
+	return Vector2(position.x, position.z)
 
 func _ready() -> void:
 	add_to_group("player")
+	skin_index = Progress.skin
 	_build()
 
-func _build() -> void:
-	_hull_mat = Shapes.mat(Color(0.42, 0.47, 0.52), 0.6, 0.45)
+## Change l'apparence du mech. `silhouette` : un skin verrouillé, vu dans le
+## garage en ombre noire.
+func apply_skin(index: int, silhouette := false) -> void:
+	for n in [legs, torso, _burn_fx, _shield_bubble]:
+		if n != null:
+			remove_child(n)
+			n.queue_free()
+	_leg_pivots.clear()
+	_muzzles.clear()
+	_cannons.clear()
+	_flashes.clear()
+	_spinners.clear()
+	_halo = null
+	_build(Skins.get_skin(index), silhouette)
+
+func _build(sk: Dictionary = {}, silhouette := false) -> void:
+	if sk.is_empty():
+		sk = Skins.get_skin(skin_index)
+	var parts: Array = sk.get("parts", [])
+	var hull_c: Color = sk["hull"]
+	var dark_c: Color = sk["dark"]
+	var accent_c: Color = sk["accent"]
+	var glow_c: Color = sk["glow"]
+	if silhouette:
+		hull_c = Color(0.05, 0.05, 0.06)
+		dark_c = Color(0.02, 0.02, 0.03)
+		accent_c = Color(0.07, 0.07, 0.08)
+		glow_c = Color(0.12, 0.12, 0.14)
+	_hull_mat = Shapes.mat(hull_c, 0.6, 0.45)
 	# Émission toujours allumée, noire au repos (voir `Enemy._ready()`).
 	_hull_mat.emission_enabled = true
 	_hull_mat.emission = Color.BLACK
-	var dark := Shapes.mat(Color(0.16, 0.17, 0.2), 0.5, 0.6)
-	var accent := Shapes.mat(Color(0.85, 0.55, 0.12), 0.3, 0.5)
-	var cockpit := Shapes.glow_mat(Color(0.25, 0.9, 1.0), 2.0)
-	var vent := Shapes.glow_mat(Color(1.0, 0.45, 0.1), 1.6)
+	var dark := Shapes.mat(dark_c, 0.5, 0.6)
+	var accent := Shapes.mat(accent_c, 0.3, 0.5)
+	var cockpit := Shapes.glow_mat(glow_c, 2.0 if not silhouette else 1.0)
+	var vent := Shapes.glow_mat(Color(1.0, 0.45, 0.1) if not silhouette else glow_c, 1.6)
 
 	legs = Shapes.pivot(self, Vector3.ZERO)
 	Shapes.box(legs, Vector3(1.5, 0.45, 0.9), Vector3(0, 1.75, 0), dark)
@@ -99,6 +155,11 @@ func _build() -> void:
 		Shapes.box(hip, Vector3(0.3, 0.3, 0.3), Vector3(0, -0.85, -0.3), accent)
 		Shapes.box(hip, Vector3(0.62, 0.18, 1.0), Vector3(0, -1.6, -0.12), _hull_mat)
 		Shapes.box(hip, Vector3(0.5, 0.12, 0.3), Vector3(0, -1.62, 0.42), dark)  # éperon arrière
+		if "knee" in parts:
+			Shapes.box(hip, Vector3(0.5, 0.4, 0.12), Vector3(0, -0.85, -0.48), _hull_mat)
+		if "tank" in parts:
+			Shapes.box(hip, Vector3(0.8, 0.35, 1.3), Vector3(0, -1.5, -0.1), dark)
+			Shapes.box(hip, Vector3(0.6, 0.7, 0.66), Vector3(0, -1.0, 0.04), accent)
 		_leg_pivots.append(hip)
 
 	torso = Shapes.pivot(self, Vector3(0, 2.0, 0))
@@ -113,13 +174,32 @@ func _build() -> void:
 		Shapes.box(torso, Vector3(0.8, 0.06, 0.08), Vector3(0, 0.38 + k * 0.15, 1.11), vent)
 	Shapes.cylinder(torso, 0.04, 0.9, Vector3(0.6, 1.6, 0.3), dark, 6)
 	Shapes.sphere(torso, 0.07, Vector3(0.6, 2.07, 0.3), Shapes.glow_mat(Color(1, 0.2, 0.15), 3.0), 6)
+	_build_parts(parts, dark, accent, cockpit)
 	for side in [-1.0, 1.0]:
 		var arm := Shapes.pivot(torso, Vector3(1.25 * side, 0.45, 0))
 		Shapes.box(arm, Vector3(0.6, 0.7, 0.8), Vector3.ZERO, accent)
+		if "plates" in parts:
+			Shapes.box(arm, Vector3(0.8, 0.18, 1.0), Vector3(0.05 * side, 0.45, 0), _hull_mat)
+			Shapes.box(arm, Vector3(0.12, 0.6, 0.9), Vector3(0.38 * side, 0.15, 0), _hull_mat)
+		if "spikes" in parts:
+			for k in 3:
+				var spike := Shapes.cylinder(arm, 0.09, 0.45, Vector3(0.15 * side, 0.55, -0.25 + k * 0.25), accent, 5, 0.0)
+				spike.rotation.z = -0.5 * side
 		var cannon := Shapes.pivot(arm, Vector3(0, -0.15, -0.3))
 		Shapes.box(cannon, Vector3(0.45, 0.45, 1.3), Vector3(0, 0, -0.4), dark)
-		var barrel := Shapes.cylinder(cannon, 0.12, 0.9, Vector3(0, 0, -1.3), _hull_mat, 8)
-		barrel.rotation.x = PI / 2
+		if "gatling" in parts:
+			# Canon rotatif : trois tubes autour de l'axe, qui tournent au tir.
+			var spin := Shapes.pivot(cannon, Vector3(0, 0, -1.3))
+			for k in 3:
+				var a := TAU * k / 3.0
+				var tube := Shapes.cylinder(spin, 0.07, 1.0, Vector3(cos(a) * 0.13, sin(a) * 0.13, 0), _hull_mat, 6)
+				tube.rotation.x = PI / 2
+			var collar := Shapes.cylinder(spin, 0.22, 0.12, Vector3(0, 0, -0.3), accent, 8)
+			collar.rotation.x = PI / 2
+			_spinners.append(spin)
+		else:
+			var barrel := Shapes.cylinder(cannon, 0.12, 0.9, Vector3(0, 0, -1.3), _hull_mat, 8)
+			barrel.rotation.x = PI / 2
 		var muzzle := Shapes.pivot(cannon, Vector3(0, 0, -1.8))
 		var flash := Shapes.sphere(muzzle, 0.28, Vector3.ZERO, Shapes.glow_mat(Color(1.0, 0.75, 0.3), 3.5), 6)
 		flash.visible = false
@@ -129,16 +209,16 @@ func _build() -> void:
 		_cannons.append(cannon)
 
 	# Phare : la nuit, il éclaire la rue devant le mech.
-	var lamp := SpotLight3D.new()
-	lamp.position = Vector3(0, 0.7, -0.9)
-	lamp.light_color = Color(0.75, 0.9, 1.0)
-	lamp.light_energy = 2.2
-	lamp.spot_range = 26.0
-	lamp.spot_angle = 28.0
-	lamp.rotation.x = deg_to_rad(-12.0)
-	torso.add_child(lamp)
+	_lamp = SpotLight3D.new()
+	_lamp.position = Vector3(0, 0.7, -0.9)
+	_lamp.light_color = Color(0.75, 0.9, 1.0)
+	_lamp.light_energy = 2.2
+	_lamp.spot_range = 26.0
+	_lamp.spot_angle = 28.0
+	_lamp.rotation.x = deg_to_rad(-12.0)
+	torso.add_child(_lamp)
 
-	_thrusters = Shapes.flames(torso, Vector3(0, 0.55, 1.15), 0.2, 16, Color(0.4, 0.8, 1.0))
+	_thrusters = Shapes.flames(torso, Vector3(0, 0.55, 1.15), 0.2, 16, glow_c.lerp(Color(0.4, 0.8, 1.0), 0.5))
 	_thrusters.emitting = false
 	_burn_fx = Shapes.flames(self, Vector3(0, 2.2, 0), 0.8, 22)
 	_burn_fx.emitting = false
@@ -150,18 +230,42 @@ func _build() -> void:
 	_shield_bubble.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_shield_bubble.visible = false
 
+## Pièces propres aux skins, posées sur le torse (voir `Skins.LIST`).
+func _build_parts(parts: Array, dark: Material, accent: Material, glow: Material) -> void:
+	if "plates" in parts:
+		Shapes.box(torso, Vector3(1.5, 0.6, 0.12), Vector3(0, 0.2, -0.8), _hull_mat)
+		for k in 3:
+			Shapes.box(torso, Vector3(0.08, 0.08, 0.04), Vector3(-0.5 + k * 0.5, 0.42, -0.87), dark)
+	if "pods" in parts:
+		for side in [-1.0, 1.0]:
+			var pod := Shapes.box(torso, Vector3(0.6, 0.45, 0.8), Vector3(0.85 * side, 1.25, 0.25), dark)
+			for k in 4:
+				Shapes.box(pod, Vector3(0.12, 0.12, 0.05), Vector3(-0.13 + (k % 2) * 0.26, -0.08 + (k >> 1) * 0.18, -0.41), glow)
+	if "crest" in parts:
+		Shapes.box(torso, Vector3(0.12, 0.55, 1.1), Vector3(0, 1.5, 0.05), accent)
+		Shapes.box(torso, Vector3(0.14, 0.08, 0.9), Vector3(0, 1.8, 0.05), glow)
+	if "fins" in parts:
+		for side in [-1.0, 1.0]:
+			var fin := Shapes.box(torso, Vector3(0.08, 1.2, 0.6), Vector3(0.55 * side, 1.15, 0.95), accent)
+			fin.rotation.z = 0.45 * side
+			fin.rotation.x = 0.35
+			Shapes.box(fin, Vector3(0.1, 1.1, 0.06), Vector3(0, 0, 0.3), glow)
+	if "core" in parts:
+		Shapes.sphere(torso, 0.22, Vector3(0, 0.15, -0.82), glow, 10)
+	if "vents" in parts and not GameState.smoke_test:
+		var smoke := Shapes.flames(torso, Vector3(0, 1.0, 0.9), 0.25, 8, Color(0.35, 0.3, 0.3))
+		smoke.initial_velocity_max = 1.2
+	if "halo" in parts:
+		_halo = Shapes.pivot(torso, Vector3(0, 1.4, 1.0))
+		var ring := Shapes.ring(_halo, 0.82, glow, 0.0)
+		ring.scale = Vector3(0.75, 0.04, 0.75)
+		ring.rotation.x = PI / 2
+
 func reset_stats() -> void:
-	max_hp = 100.0
+	apply_skin_stats()
 	hp = max_hp
-	max_stamina = 100.0
 	stamina = max_stamina
-	shield_max = 0.0
-	shield = 0.0
-	speed = BASE_SPEED
-	bullet_damage = 12.0
-	fire_interval = 24.0 / 60.0
-	multi_shot = 1
-	aoe_unlocked = false
+	shield = shield_max
 	invuln = 0.0
 	burn_time = 0.0
 	burn_dps = 0.0
@@ -173,11 +277,67 @@ func reset_stats() -> void:
 	visible = true
 	EventBus.player_stats_changed.emit()
 
+## Stats de départ selon le skin équipé : celles de la v2 multipliées par
+## les bonus de `Skins.bonuses()`, puis le trait propre aux skins d'élite.
+func apply_skin_stats() -> void:
+	var b := Skins.bonuses(skin_index)
+	var t := str(Skins.get_skin(skin_index).get("trait", ""))
+	max_hp = roundf(100.0 * b["hp"])
+	max_stamina = 100.0
+	shield_max = 0.0
+	speed = BASE_SPEED
+	bullet_damage = 12.0 * b["damage"]
+	fire_interval = 24.0 / 60.0
+	multi_shot = 1
+	aoe_unlocked = false
+	dash_cooldown = DASH_COOLDOWN * b["cooldown"]
+	dash_invuln = DASH_INVULN
+	dash_cost = DASH_COST
+	stamina_regen = STAMINA_REGEN * b["stamina"]
+	shield_regen = SHIELD_REGEN
+	aoe_cooldown = AOE_COOLDOWN * b["cooldown"]
+	aoe_radius = AOE_RADIUS
+	aoe_damage = AOE_DAMAGE * b["wave"]
+	hp_regen = 0.0
+	burn_factor = 1.0
+	match t:
+		"phase":
+			dash_invuln *= 2.0
+		"firerate":
+			fire_interval *= 0.85
+		"shield":
+			shield_max = 40.0
+		"wide_wave":
+			aoe_radius *= 1.3
+			aoe_unlocked = true
+		"regen":
+			hp_regen = 1.5
+			burn_factor = 0.5
+		"multishot":
+			multi_shot = 2
+		"light_dash":
+			dash_cost *= 0.5
+		"fast_wave":
+			aoe_cooldown = 3.0 * b["cooldown"]
+			aoe_unlocked = true
+		"shield_regen":
+			shield_max = 30.0
+			shield_regen *= 2.0
+		"omega":
+			multi_shot = 2
+			fire_interval *= 0.85
+
+## Le skin équipé change : modèle et stats.
+func equip_skin(index: int) -> void:
+	skin_index = index
+	apply_skin(index)
+	reset_stats()
+
 func is_dashing() -> bool:
 	return _dash_time > 0.0
 
 func can_dash() -> bool:
-	return dash_cd <= 0.0 and stamina >= DASH_COST
+	return dash_cd <= 0.0 and stamina >= dash_cost
 
 func center() -> Vector3:
 	return position + Vector3(0, CENTER_HEIGHT, 0)
@@ -190,9 +350,9 @@ func try_dash() -> bool:
 		return false
 	_dash_dir = move_dir.normalized() if move_dir.length() > 0.1 else Vector3(-sin(aim_yaw), 0, -cos(aim_yaw))
 	_dash_time = DASH_DURATION
-	dash_cd = DASH_COOLDOWN
-	invuln = maxf(invuln, DASH_INVULN)
-	stamina -= DASH_COST
+	dash_cd = dash_cooldown
+	invuln = maxf(invuln, dash_invuln)
+	stamina -= dash_cost
 	AudioManager.sfx("dash", -4.0)
 	return true
 
@@ -201,7 +361,7 @@ func try_dash() -> bool:
 func try_shockwave() -> bool:
 	if not alive or not aoe_unlocked or aoe_cd > 0.0:
 		return false
-	aoe_cd = AOE_COOLDOWN
+	aoe_cd = aoe_cooldown
 	AudioManager.sfx("shockwave")
 	EventBus.screen_shake_requested.emit(1.2)
 	return true
@@ -217,9 +377,11 @@ func step(delta: float) -> Vector3:
 		burn_time = maxf(0.0, burn_time - delta)
 		_lose_hp(burn_dps * delta)
 	if _dash_time <= 0.0:
-		stamina = minf(max_stamina, stamina + STAMINA_REGEN * delta)
+		stamina = minf(max_stamina, stamina + stamina_regen * delta)
 	if shield_max > 0.0 and since_damage >= SHIELD_REGEN_DELAY:
-		shield = minf(shield_max, shield + SHIELD_REGEN * delta)
+		shield = minf(shield_max, shield + shield_regen * delta)
+	if hp_regen > 0.0 and alive:
+		hp = minf(max_hp, hp + hp_regen * delta)
 	var motion: Vector3
 	if _dash_time > 0.0:
 		_dash_time -= delta
@@ -251,6 +413,10 @@ func _animate(delta: float, spd: float) -> void:
 		_cannons[i].position.z = -0.3 + _recoil[i]
 		_flash_t[i] = maxf(0.0, _flash_t[i] - delta)
 		_flashes[i].visible = _flash_t[i] > 0.0
+	for sp in _spinners:
+		sp.rotation.z += delta * (2.0 + 30.0 * _recoil[0] + 30.0 * _recoil[1])
+	if _halo != null:
+		_halo.rotation.z += delta * 1.5
 	_thrusters.emitting = is_dashing()
 	_burn_fx.emitting = burn_time > 0.0
 	_hurt_flash = maxf(_hurt_flash - delta * 4.0, 0.0)
@@ -322,7 +488,42 @@ func ignite(dps: float, duration: float) -> void:
 	if not alive or invuln > 0.0:
 		return
 	burn_dps = dps
-	burn_time = maxf(burn_time, duration)
+	burn_time = maxf(burn_time, duration * burn_factor)
+
+## Dégâts continus d'un effet accroché au mech (éclair du Robot géant
+## mutant), appelés à chaque image : pas d'invulnérabilité de coup, pas de
+## flash ni de secousse. Avec `through_shield`, le bouclier encaisse d'abord.
+func take_dot_damage(amount: float, through_shield := false) -> void:
+	if not alive:
+		return
+	since_damage = 0.0
+	var left := amount
+	if through_shield and shield > 0.0:
+		var absorbed := minf(shield, left)
+		shield -= absorbed
+		left -= absorbed
+	_lose_hp(left)
+
+## Potion de soin : rend des PV et éteint l'embrasement.
+func heal(amount: float) -> void:
+	if not alive:
+		return
+	var gained := minf(max_hp, hp + amount) - hp
+	hp += gained
+	burn_time = 0.0
+	EventBus.float_text_requested.emit(position + Vector3(0, HEIGHT + 0.5, 0),
+		"+%d PV" % roundi(gained), Color(0.45, 1.0, 0.5))
+
+## Relevé pour un nouveau combat contre le Cristal : pouvoirs conservés.
+func revive() -> void:
+	alive = true
+	visible = true
+	hp = max_hp
+	shield = shield_max
+	stamina = max_stamina
+	burn_time = 0.0
+	invuln = 1.0
+	EventBus.player_stats_changed.emit()
 
 func die() -> void:
 	if not alive:

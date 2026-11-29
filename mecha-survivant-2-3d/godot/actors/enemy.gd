@@ -26,6 +26,8 @@ var color := Color(0.42, 0.62, 0.35)
 var height := 2.0
 var immune := false
 var alive := true
+## Vrai pour les boss (`Boss`) : points, barre de vie, radar.
+var is_boss := false
 ## Poussée de séparation calculée par `main.gd` (la horde ne se fond pas en
 ## un seul point).
 var push := Vector3.ZERO
@@ -192,7 +194,12 @@ func take_damage(amount: float, at: Vector3) -> void:
 	EventBus.float_text_requested.emit(position + Vector3(0, height + 0.4, 0), str(int(amount)),
 		Color(1.0, 0.9, 0.5))
 	if hp <= 0.0:
-		die()
+		_on_hp_depleted()
+
+## Surchargé par les boss à phases : la barre repart à plein tant qu'il reste
+## une phase.
+func _on_hp_depleted() -> void:
+	die()
 
 func die() -> void:
 	if not alive:
@@ -200,6 +207,7 @@ func die() -> void:
 	alive = false
 	AudioManager.sfx("enemy_death", -6.0, 0.15)
 	EventBus.enemy_died.emit(position + Vector3(0, height * 0.5, 0), color, height)
+	EventBus.enemy_killed.emit(type_id, is_boss)
 	queue_free()
 
 ## Tir d'un projectile vers le centre du mech.

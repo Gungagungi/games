@@ -15,10 +15,17 @@ extends Node3D
 ##        l'embrasement et la mort, que le smoke ordinaire ne voit jamais.
 ##        Avec --auto-fire, le pilote marche et oriente la caméra mais ne tire
 ##        plus lui-même : c'est le tir automatique du joueur qui tire.
+##        --destroyer [--destroyer-final] : le niveau spécial (le raccourci
+##        PHASE 5 avec --destroyer-final), jusqu'à la gemme dorée.
+##        --crystal : l'entraînement contre le Cristal, jusqu'à sa destruction.
+##        --skin=N : joue avec le skin N (1 à 20) au lieu du skin de base.
 ##   index.html?demo           même pilote automatique, à l'écran (captures).
 ##   index.html?vague=N        commence à la vague N (web, pour les captures).
 ##   index.html?galerie        les six ennemis alignés devant le mech, figés :
 ##                             pour juger les silhouettes sur une capture.
+##   index.html?galerie&boss   même chose avec les neuf boss.
+##   index.html?garage         ouvre le garage dès l'écran-titre.
+##   index.html?skin=N         équipe le skin N (aperçu, sans le débloquer).
 
 enum State { TITLE, PLAYING, UPGRADE, PAUSED, OVER }
 
@@ -32,8 +39,11 @@ const ASSIST_CONE := deg_to_rad(12.0)
 const ASSIST_RANGE := 45.0
 const ASSIST_CLOSE := 12.0
 const SMOKE_TIME_SCALE := 6.0
-## Temps de jeu (pas d'horloge murale) accordé au smoke par vague à conclure.
+## Temps de jeu (pas d'horloge murale) accordé au smoke par vague à conclure,
+## plus un supplément par vague de boss, et le budget du niveau spécial.
 const SMOKE_SECONDS_PER_WAVE := 150.0
+const SMOKE_SECONDS_PER_BOSS := 300.0
+const SMOKE_SECONDS_SPECIAL := 900.0
 
 var state := State.TITLE
 var mech: Mech
@@ -42,9 +52,20 @@ var village: Village
 var waves: WaveManager
 var hud: Hud
 var upgrade_screen: UpgradeScreen
+var dialogue: DialogueBox
+var garage: Garage
 
 var kills := 0
 var hurt_vignette := 0.0
+## Points de skin gagnés pendant cette partie (le total est dans `Progress`).
+var run_points := 0
+## "waves", "destroyer", "destroyer_final" ou "crystal".
+var _mode := "waves"
+## Partie lancée par un raccourci de capture (`?vague=N`) : elle ne compte
+## pas pour les skins.
+var _debug_start := false
+var _garage_on_start := false
+var _gallery_bosses := false
 
 # Tactile : gauche = stick de marche, droite = caméra, tir automatique.
 var touch_stick_active := false
@@ -67,6 +88,7 @@ var _overlay: Control
 var _title: Label
 var _subtitle: Label
 var _body: Label
+var _menu: VBoxContainer
 var _banner: Label
 var _banner_t := 0.0
 var _time := 0.0
@@ -98,6 +120,12 @@ func _ready() -> void:
 	add_child(waves)
 	_build_ui()
 	EventBus.wave_cleared.connect(_on_wave_cleared)
+	EventBus.enemy_killed.connect(_on_enemy_killed)
+	EventBus.golden_gem_collected.connect(_on_golden_gem)
+	EventBus.crystal_destroyed.connect(_on_crystal_destroyed)
+	Progress.skin_unlocked.connect(_on_skin_unlocked)
+	garage.preview.connect(func(i: int, dark: bool) -> void: mech.apply_skin(i, dark))
+	garage.closed.connect(_show_title)
 	EventBus.player_died.connect(_on_player_died)
 	EventBus.enemy_died.connect(_on_enemy_died)
 	EventBus.player_hurt.connect(func() -> void: hurt_vignette = 1.0)
@@ -108,10 +136,12 @@ func _ready() -> void:
 	if _gallery:
 		_show_gallery()
 	elif GameState.autopilot:
-		_start_game()
+		_start_game(_mode)
 	else:
 		AudioManager.play_music("menu")
 		_show_title()
+		if _garage_on_start:
+			_open_garage()
 
 func _read_launch_options() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -124,18 +154,39 @@ func _read_launch_options() -> void:
 				_start_wave = clampi(int(a.trim_prefix("--wave=")), 1, GameState.FINAL_WAVE)
 			elif a.begins_with("--waves="):
 				_smoke_waves = maxi(1, int(a.trim_prefix("--waves=")))
+			elif a.begins_with("--skin="):
+				Progress.skin = clampi(int(a.trim_prefix("--skin=")) - 1, 0, Skins.count() - 1)
 		_smoke_mortal = "--mortal" in args
 		auto_fire = "--auto-fire" in args
-		_smoke_budget = SMOKE_SECONDS_PER_WAVE * _smoke_waves
-		print("[smoke] départ vague %d, %d vague(s) à conclure" % [_start_wave, _smoke_waves])
+		if "--crystal" in args:
+			_mode = "crystal"
+		elif "--destroyer" in args:
+			_mode = "destroyer_final" if "--destroyer-final" in args else "destroyer"
+		if _mode == "waves":
+			_smoke_budget = SMOKE_SECONDS_PER_WAVE * _smoke_waves
+			for w in range(_start_wave, mini(_start_wave + _smoke_waves, GameState.FINAL_WAVE + 1)):
+				if GameState.is_boss_wave(w):
+					_smoke_budget += SMOKE_SECONDS_PER_BOSS
+			print("[smoke] départ vague %d, %d vague(s) à conclure" % [_start_wave, _smoke_waves])
+		else:
+			_smoke_budget = SMOKE_SECONDS_SPECIAL
+			print("[smoke] mode %s" % _mode)
+		if Progress.skin > 0:
+			print("[smoke] skin %d : %s" % [Progress.skin + 1, Skins.get_skin(Progress.skin)["name"]])
 	if OS.has_feature("web"):
 		var search = JavaScriptBridge.eval("window.location.search", true)
 		if typeof(search) == TYPE_STRING:
 			GameState.autopilot = GameState.autopilot or "demo" in search
 			_gallery = "galerie" in search
+			_gallery_bosses = _gallery and "boss" in search
+			_garage_on_start = "garage" in search
 			var m := RegEx.create_from_string("vague=(\\d+)").search(search)
 			if m != null:
 				_start_wave = clampi(int(m.get_string(1)), 1, GameState.FINAL_WAVE)
+				_debug_start = true
+			var sk := RegEx.create_from_string("skin=(\\d+)").search(search)
+			if sk != null:
+				Progress.skin = clampi(int(sk.get_string(1)) - 1, 0, Skins.count() - 1)
 
 # --- Entrées -------------------------------------------------------------
 
@@ -171,10 +222,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed:
 		GameState.touch_mode = false
+		if state == State.TITLE and not garage.visible and event.keycode in [KEY_ENTER, KEY_KP_ENTER]:
+			_start_game("waves")
+			return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
+			# Titre et fin de partie : seuls leurs boutons agissent.
 			match state:
-				State.TITLE, State.OVER, State.PAUSED:
+				State.TITLE, State.OVER:
+					return
+				State.PAUSED:
 					_resume_or_start()
 					return
 			if state == State.PLAYING and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
@@ -212,8 +269,8 @@ func _touch_input(event: InputEvent) -> void:
 	var vp := get_viewport().get_visible_rect().size
 	if event is InputEventScreenTouch:
 		if event.pressed:
-			if state == State.UPGRADE:
-				return  # les cartes se touchent par l'émulation souris
+			if state == State.UPGRADE or state == State.TITLE or state == State.OVER:
+				return  # cartes et boutons se touchent par l'émulation souris
 			if state != State.PLAYING:
 				_resume_or_start()
 				return
@@ -290,7 +347,9 @@ func _process(delta: float) -> void:
 	_banner.modulate.a = clampf(_banner_t, 0.0, 1.0)
 	if state == State.TITLE:
 		camera.yaw += delta * 0.12   # lent tour d'horizon autour du mech
-	if state != State.PLAYING:
+	if state != State.PLAYING or not GameState.running:
+		# Réplique en cours (`DialogueBox`) : le jeu est figé, le pointeur
+		# reste verrouillé.
 		camera.follow(delta)
 		return
 	_time += delta
@@ -400,15 +459,15 @@ func _shockwave() -> void:
 	if not mech.try_shockwave():
 		return
 	var fx := ShockwaveRing.new()
-	fx.max_radius = Mech.AOE_RADIUS
+	fx.max_radius = mech.aoe_radius
 	fx.position = mech.position
 	add_child(fx)
 	for node in get_tree().get_nodes_in_group("enemies"):
 		var e := node as Enemy
 		if e == null or e.is_damage_immune():
 			continue
-		if e.flat().distance_to(Vector2(mech.position.x, mech.position.z)) <= Mech.AOE_RADIUS + e.radius:
-			e.take_damage(Mech.AOE_DAMAGE, e.aim_point())
+		if e.flat().distance_to(Vector2(mech.position.x, mech.position.z)) <= mech.aoe_radius + e.radius:
+			e.take_damage(mech.aoe_damage, e.aim_point())
 
 # --- Pilote automatique (smoke et ?demo) -------------------------------------
 
@@ -428,16 +487,20 @@ func _autopilot(delta: float, enemies: Array) -> Enemy:
 		if e == null or not e.alive:
 			continue
 		var d := e.flat().distance_to(me)
-		if d < Mech.AOE_RADIUS:
+		if d < mech.aoe_radius:
 			close += 1
 		if d < nd:
 			nd = d
 			nearest = e
-		if d < td and d < 50.0 and not e.is_damage_immune() \
+		# Un boss visible passe avant ses invocations : sans quoi le pilote
+		# s'acharne sur des renforts sans fin et le combat ne se conclut jamais.
+		var dd := d - (1000.0 if e.is_boss else 0.0)
+		if dd < td and d < 50.0 and not e.is_damage_immune() \
 				and village.segment_hit(eye, e.aim_point(), 0.4) == null:
-			td = d
+			td = dd
 			target = e
 	if target != null:
+		td = target.flat().distance_to(me)
 		var c: Vector3 = target.aim_point() - camera.global_position
 		var flat := Vector2(c.x, c.z).length()
 		var k := minf(1.0, delta * 25.0)
@@ -469,9 +532,26 @@ func _smoke_tick(delta: float, enemies: Array) -> void:
 		print("[smoke] t=%.0f s  vague %d  vivants %d  à venir %d  détruits %d  pouvoirs %d" % [
 			_time, GameState.wave, enemies.size(), waves.remaining_to_spawn, kills,
 			UpgradeManager.owned.size()])
+		var b: Variant = waves.boss
+		if b != null and is_instance_valid(b) and (b as Boss).alive:
+			var boss := b as Boss
+			var eye := mech.center() + Vector3(0, 0.6, 0)
+			print("[smoke]   %s : phase %d/%d, %.0f/%.0f PV, à %.0f m, %s" % [boss.display_name,
+				boss.phase + 1, boss.phase_count(), boss.hp, boss.max_hp, boss.distance_to_mech(),
+				"visible" if village.segment_hit(eye, boss.aim_point(), 0.4) == null else "caché"])
 	if _time > _smoke_budget:
 		print("[smoke] ÉCHEC : %.0f s de jeu sans conclure %d vague(s) (vague %d, %d ennemis restants)" % [
 			_time, _smoke_waves, GameState.wave, waves.remaining()])
+		var eye := mech.center() + Vector3(0, 0.6, 0)
+		for node in enemies:
+			var e := node as Enemy
+			if e == null or not e.alive:
+				continue
+			print("[smoke]   reste %s à %.0f m (%.0f, %.0f), %s, %s, %s" % [e.type_id, e.distance_to_mech(),
+				e.position.x, e.position.z,
+				"visible" if village.segment_hit(eye, e.aim_point(), 0.4) == null else "caché",
+				"accessible" if village.is_reachable(e.flat()) else "HORS ZONE",
+				"immunisé" if e.is_damage_immune() else "touchable"])
 		get_tree().quit(1)
 
 # --- Vagues et états ---------------------------------------------------------
@@ -479,42 +559,73 @@ func _smoke_tick(delta: float, enemies: Array) -> void:
 func in_play() -> bool:
 	return state == State.PLAYING or state == State.PAUSED or state == State.UPGRADE
 
-func _start_game() -> void:
+## Les points de skin ne comptent que dans une vraie partie : ni pilote
+## automatique, ni départ de capture (`?vague=N`).
+func counts_points() -> bool:
+	return not GameState.autopilot and not _debug_start
+
+## Lance une partie : "waves" (les trente vagues, depuis `_start_wave`),
+## "destroyer" / "destroyer_final" (le niveau spécial, raccourci PHASE 5) ou
+## "crystal" (l'entraînement). Les modes hors vagues partent avec les
+## pouvoirs et le tier d'une partie menée jusqu'à la vague finale.
+func _start_game(mode := "waves") -> void:
+	_mode = mode
+	garage.visible = false
+	camera.lateral_target = CameraRig.SHOULDER
 	_clear_transients()
 	village.generate()
+	mech.skin_index = Progress.skin
+	mech.apply_skin(mech.skin_index)
 	mech.reset_stats()
 	mech.immortal = GameState.autopilot and not _smoke_mortal
 	mech.position = village.start_position()
 	UpgradeManager.reset()
+	var from_wave := _start_wave if mode == "waves" else GameState.FINAL_WAVE
 	# Commencer plus loin qu'à la vague 1 accorde les pouvoirs qu'on aurait eus.
-	for i in _start_wave - 1:
+	for i in from_wave - 1:
 		var choices := UpgradeManager.draw_choices(mech, 1)
 		if not choices.is_empty():
 			UpgradeManager.apply(choices[0]["id"], mech)
 	camera.pitch = -0.2
 	camera.current_dist = CameraRig.DIST
 	kills = 0
+	run_points = 0
 	_time = 0.0
 	_smoke_cleared = 0
 	_firing = false
 	_release_stick()
 	state = State.PLAYING
 	GameState.running = true
+	GameState.special_level = mode != "waves"
+	GameState.crystal_training = mode == "crystal"
 	_overlay.visible = false
 	_capture_mouse()
-	waves.start_wave(_start_wave)
-	_show_banner("VAGUE %d" % _start_wave, 2.0)
+	match mode:
+		"waves":
+			waves.start_wave(_start_wave)
+			_show_banner("VAGUE %d" % _start_wave, 2.0)
+		"crystal":
+			GameState.wave = GameState.FINAL_WAVE
+			waves.start_crystal()
+			_show_banner("ENTRAÎNEMENT : LE CRISTAL", 2.0)
+		_:
+			GameState.wave = GameState.FINAL_WAVE
+			waves.start_destroyer(mode == "destroyer_final")
+			_show_banner("LE DESTRUCTEUR D'UNIVERS", 2.0)
 
 ## Vide le monde de tout ce qui n'est ni le village, ni le mech, ni les
-## systèmes : ennemis, projectiles, effets.
+## systèmes : ennemis, boss, projectiles, attaques, effets, objets.
 func _clear_transients() -> void:
 	for child in get_children():
 		if child is Enemy or child is Bullet or child is EnemyProjectile or child is ShockwaveRing \
-				or child is FloatText or child is CPUParticles3D:
+				or child is FloatText or child is CPUParticles3D or child is Telegraph \
+				or child is LaserBeam or child is Blast or child is ChainFlail or child is LightningArc \
+				or child is HomingMissile or child is WristBlade or child is GroundHazard or child is Pickup:
 			child.queue_free()
 	waves.stop()
 
 func _on_wave_cleared(n: int) -> void:
+	Progress.save()
 	_show_banner("VAGUE %d TERMINÉE" % n, 2.0)
 	if GameState.smoke_test:
 		_smoke_cleared += 1
@@ -542,51 +653,105 @@ func _on_upgrade_chosen(id: String) -> void:
 	if GameState.smoke_test:
 		print("[smoke] pouvoir : %s" % id)
 	state = State.PLAYING
-	GameState.running = true
+	GameState.running = not dialogue.is_open()
 	_capture_mouse()
 	var next := GameState.wave + 1
 	waves.start_wave(next)
 	_show_banner("VAGUE %d" % next, 2.0)
 
-func _victory() -> void:
+## Fin de partie commune : jeu figé, pointeur rendu, progression écrite.
+func _end_run() -> void:
 	state = State.OVER
 	GameState.running = false
 	_firing = false
+	_release_stick()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	AudioManager.stop_music()
+	Progress.save()
+
+func _smoke_success(what: String) -> bool:
+	if not GameState.smoke_test:
+		return false
+	print("[smoke] OK : %s, %d détruits, %.0f s de jeu" % [what, kills, _time])
+	get_tree().quit()
+	return true
+
+## La vague 30 est tombée avec le Robot géant mutant : son patron attend
+## dans le niveau spécial.
+func _victory() -> void:
+	_end_run()
 	AudioManager.sfx("boss_death")
-	if GameState.smoke_test:
-		print("[smoke] OK : vague %d conclue — partie gagnée, %d détruits, %.0f s de jeu" % [
-			GameState.wave, kills, _time])
-		get_tree().quit()
+	if _smoke_success("vague %d conclue — partie gagnée" % GameState.wave):
 		return
-	_title.text = "LES %d VAGUES SONT TOMBÉES" % GameState.FINAL_WAVE
+	_title.text = "ROBOT GÉANT MUTANT VAINCU"
 	_title.add_theme_color_override("font_color", Color(0.55, 1.0, 0.65))
-	_subtitle.text = "%d ennemis détruits" % kills
-	_body.text = "Les boss arrivent bientôt dans cette version 3D.\n\nCliquer ou toucher pour revenir au titre"
+	_subtitle.text = "Les %d vagues sont tombées  ·  %d ennemis détruits  ·  +%d points" % [
+		GameState.FINAL_WAVE, kills, run_points]
+	_body.text = "Son patron, le Destructeur d'univers, t'attend dans le niveau spécial."
+	_set_menu([["AFFRONTER LE DESTRUCTEUR", _start_game.bind("destroyer")],
+		["MENU PRINCIPAL", _back_to_title]])
+	_overlay.visible = true
+
+## La gemme dorée du Destructeur : le jeu est réussi, et le Cristal débloqué.
+func _on_golden_gem() -> void:
+	_end_run()
+	Progress.unlock_crystal()
+	if _smoke_success("gemme dorée ramassée — jeu réussi"):
+		return
+	_title.text = "JEU RÉUSSI"
+	_title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.25))
+	_subtitle.text = "Le Destructeur d'univers est tombé. La gemme dorée est à toi.  ·  +%d points" % run_points
+	_body.text = "Cristal débloqué : affronte-le depuis le menu principal, autant de fois que tu veux."
+	_set_menu([["MENU PRINCIPAL", _back_to_title]])
+	_overlay.visible = true
+
+func _on_crystal_destroyed() -> void:
+	_end_run()
+	if _smoke_success("cristal détruit — entraînement réussi"):
+		return
+	_title.text = "Bravo, tu as détruit le cristal !"
+	_title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.25))
+	_subtitle.text = "+%d points" % run_points
+	_body.text = "Recommence pour t'entraîner, ou quitte l'arène."
+	_set_menu([["RECOMBATTRE", _start_game.bind("crystal")], ["QUITTER L'ARÈNE", _back_to_title]])
 	_overlay.visible = true
 
 func _on_player_died() -> void:
-	if GameState.smoke_test:
-		print("[smoke] OK : mech détruit à la vague %d, %d détruits, %.0f s de jeu" % [
-			GameState.wave, kills, _time])
-		get_tree().quit()
-	state = State.OVER
-	GameState.running = false
-	_firing = false
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	AudioManager.stop_music()
+	if _smoke_success("mech détruit à la vague %d" % GameState.wave):
+		return
+	_end_run()
 	Shapes.burst(self, mech.position + Vector3(0, 2, 0), Color(1, 0.5, 0.1), 40, 12.0, 0.35, true)
 	mech.visible = false
 	_title.text = "MECH DÉTRUIT"
 	_title.add_theme_color_override("font_color", Color(1.0, 0.4, 0.35))
-	_subtitle.text = "Vague %d  ·  %d ennemis détruits" % [GameState.wave, kills]
-	_body.text = "Cliquer ou toucher pour revenir au titre"
+	if GameState.crystal_training:
+		_subtitle.text = "Le cristal l'emporte. Bouge davantage entre ses rayons."
+		_body.text = "+%d points" % run_points
+		_set_menu([["RECOMBATTRE", _start_game.bind("crystal")], ["QUITTER L'ARÈNE", _back_to_title]])
+	else:
+		_subtitle.text = ("Le Destructeur d'univers l'emporte" if GameState.special_level \
+			else "Vague %d" % GameState.wave) + "  ·  %d ennemis détruits" % kills
+		_body.text = "+%d points  ·  total %d" % [run_points, Progress.points]
+		_set_menu([["REJOUER", _start_game.bind(_mode)], ["MENU PRINCIPAL", _back_to_title]])
 	_overlay.visible = true
 
 func _on_enemy_died(at: Vector3, col: Color, size: float) -> void:
 	kills += 1
 	Shapes.burst(self, at, col, 22, 9.0, 0.22 * (size / 2.0))
+
+## Points de skin : voir `Skins.POINTS`.
+func _on_enemy_killed(type_id: String, is_boss: bool) -> void:
+	if not counts_points() or state != State.PLAYING:
+		return
+	var pts := Skins.points_for(type_id, is_boss)
+	run_points += pts
+	Progress.add_points(pts)
+	if is_boss:
+		_show_banner("+%d POINTS" % pts, 1.6)
+
+func _on_skin_unlocked(index: int) -> void:
+	_show_banner("SKIN DÉBLOQUÉ : %s" % Skins.get_skin(index)["name"], 3.0)
+	AudioManager.sfx("upgrade_pick")
 
 func _on_float_text(at: Vector3, text: String, col: Color) -> void:
 	# Plafond : sous la salve en éventail, des dizaines de chiffres à la fois
@@ -600,23 +765,30 @@ func _on_float_text(at: Vector3, text: String, col: Color) -> void:
 func _resume_or_start() -> void:
 	match state:
 		State.TITLE:
-			_start_game()
+			_start_game("waves")
 		State.OVER:
 			_back_to_title()
 		State.PAUSED:
 			state = State.PLAYING
-			GameState.running = true
+			GameState.running = not dialogue.is_open()
 			_overlay.visible = false
 			_capture_mouse()
 
 func _back_to_title() -> void:
 	_clear_transients()
 	village.generate()
+	mech.skin_index = Progress.skin
+	mech.apply_skin(mech.skin_index)
 	mech.reset_stats()
 	mech.position = village.start_position()
 	UpgradeManager.reset()
 	GameState.wave = 0
+	GameState.running = false
+	GameState.special_level = false
+	GameState.crystal_training = false
+	Progress.save()
 	state = State.TITLE
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	AudioManager.play_music("menu")
 	_show_title()
 
@@ -629,25 +801,45 @@ func _pause() -> void:
 	_title.add_theme_color_override("font_color", Color(1, 0.8, 0.4))
 	_subtitle.text = "Cliquer pour reprendre"
 	_body.text = ""
+	_set_menu([["ABANDONNER", _back_to_title]])
 	_overlay.visible = true
 
-## Outil de capture : un exemplaire de chaque ennemi, au tier de la vague
-## demandée, en arc de cercle devant le mech. Rien ne bouge (`running` faux).
+func _open_garage() -> void:
+	AudioManager.sfx("ui_click", -6.0)
+	_overlay.visible = false
+	garage.open()
+
+## Outil de capture : un exemplaire de chaque ennemi (ou de chaque boss), au
+## tier de la vague demandée, en arc de cercle devant le mech. Rien ne bouge
+## (`running` faux).
 func _show_gallery() -> void:
 	_overlay.visible = false
 	state = State.PAUSED
 	GameState.wave = _start_wave
 	camera.yaw = 0.0
-	camera.pitch = -0.1
-	camera.fov = 48.0
+	camera.pitch = -0.1 if not _gallery_bosses else 0.12
+	camera.fov = 48.0 if not _gallery_bosses else 70.0
 	mech.visible = false
+	var scripts: Array = []
+	if _gallery_bosses:
+		for w in WaveManager.BOSS_BY_WAVE:
+			scripts.append(WaveManager.BOSS_BY_WAVE[w])
+		scripts.append(WaveManager.DESTROYER)
+		scripts.append(WaveManager.CRYSTAL)
+	else:
+		scripts = WaveManager.SCRIPTS.values()
 	var types := WaveManager.SCRIPTS.keys()
-	for i in types.size():
-		var e: Enemy = WaveManager.SCRIPTS[types[i]].new()
-		e.configure(EnemyStats.scaled(types[i], GameState.tier()))
+	var dist := 8.0 if not _gallery_bosses else 30.0
+	var spread := 0.5 if not _gallery_bosses else 0.75
+	for i in scripts.size():
+		var e: Enemy = scripts[i].new()
+		if e is Boss:
+			(e as Boss).configure_boss(GameState.tier())
+		else:
+			e.configure(EnemyStats.scaled(types[i], GameState.tier()))
 		e.mech = mech
-		var ang := lerpf(-0.5, 0.5, float(i) / (types.size() - 1))
-		e.position = mech.position + Vector3(sin(ang) * 8.0 + 1.3, 0, -cos(ang) * 8.0 + 2.0)
+		var ang := lerpf(-spread, spread, float(i) / (scripts.size() - 1))
+		e.position = mech.position + Vector3(sin(ang) * dist + 1.3, 0, -cos(ang) * dist + 2.0)
 		e.rotation.y = atan2(e.position.x - mech.position.x, e.position.z - mech.position.z)
 		add_child(e)
 		if e is Risen:
@@ -734,6 +926,10 @@ func _build_ui() -> void:
 	_title = _label(box, 64, Color(1, 0.8, 0.4))
 	_subtitle = _label(box, 26, Color(1, 1, 1, 0.9))
 	_body = _label(box, 18, Color(1, 1, 1, 0.75))
+	_menu = VBoxContainer.new()
+	_menu.add_theme_constant_override("separation", 10)
+	_menu.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(_menu)
 
 	var version := Label.new()
 	version.text = _version_text()
@@ -745,6 +941,39 @@ func _build_ui() -> void:
 
 	upgrade_screen = UpgradeScreen.new()
 	add_child(upgrade_screen)
+	dialogue = DialogueBox.new()
+	add_child(dialogue)
+	garage = Garage.new()
+	garage.camera = camera
+	add_child(garage)
+
+## Boutons sous le texte de l'écran affiché : `[libellé, appel]`, et "|"
+## pour passer à la ligne suivante. Vide : aucun bouton.
+func _set_menu(items: Array) -> void:
+	for child in _menu.get_children():
+		_menu.remove_child(child)
+		child.queue_free()
+	var row: HBoxContainer = null
+	var narrow := get_viewport().get_visible_rect().size.x < 700.0
+	for item in items:
+		if item is String:
+			row = null
+			continue
+		if row == null:
+			row = HBoxContainer.new()
+			row.alignment = BoxContainer.ALIGNMENT_CENTER
+			row.add_theme_constant_override("separation", 12)
+			_menu.add_child(row)
+		var b := Button.new()
+		b.text = str(item[0])
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(150 if narrow else 210, 44 if narrow else 50)
+		b.add_theme_font_size_override("font_size", 16 if narrow else 20)
+		var action: Callable = item[1]
+		b.pressed.connect(func() -> void:
+			AudioManager.sfx("ui_click", -6.0)
+			action.call())
+		row.add_child(b)
 
 func _label(parent: Control, font_size: int, color: Color) -> Label:
 	var l := Label.new()
@@ -760,15 +989,26 @@ func _label(parent: Control, font_size: int, color: Color) -> Label:
 	return l
 
 func _show_title() -> void:
+	state = State.TITLE
+	mech.apply_skin(Progress.skin)
 	_title.text = "MECHA SURVIVANT 2 · 3D"
 	_title.add_theme_color_override("font_color", Color(1, 0.8, 0.4))
-	_subtitle.text = "Le village en ruine, trente vagues de morts-vivants"
-	_body.text = "Cliquer pour jouer\n\n" \
-		+ "Souris : viser   ·   Clic gauche : tirer   ·   ZQSD / WASD / flèches : marcher\n" \
-		+ "Maj ou Espace : dash   ·   F : onde de choc (une fois débloquée)   ·   Échap : pause\n" \
-		+ "T ou clic droit : tir automatique (il vise seul les ennemis proches ou près du réticule)\n\n" \
-		+ "Sur mobile : glisser à gauche pour marcher, à droite pour viser — le bouton TIR coupe ou rallume le tir automatique.\n" \
-		+ "Le radar, en haut à droite, montre en rouge ce qui arrive dans le dos."
+	_subtitle.text = "Skin : %s   ·   %d points   ·   %d / %d skins" % [
+		Skins.get_skin(Progress.skin)["name"], Progress.points,
+		Skins.unlocked_count(Progress.points), Skins.count()]
+	var items: Array = [["JOUER", _start_game.bind("waves")], ["GARAGE", _open_garage], "|",
+		["LE DESTRUCTEUR D'UNIVERS", _start_game.bind("destroyer")],
+		["PHASE 5", _start_game.bind("destroyer_final")]]
+	if Progress.crystal_unlocked:
+		items.append_array(["|", ["ENTRAÎNEMENT : LE CRISTAL", _start_game.bind("crystal")]])
+	_set_menu(items)
+	_body.text = "Trente vagues, un boss toutes les cinq ; chaque ennemi détruit rapporte des points de skin.\n" \
+		+ "Souris : viser  ·  Clic gauche : tirer  ·  ZQSD / WASD : marcher  ·  Maj ou Espace : dash\n" \
+		+ "F : onde de choc  ·  T ou clic droit : tir automatique  ·  Échap : pause\n" \
+		+ "Sur mobile : glisser à gauche pour marcher, à droite pour viser."
+	if get_viewport().get_visible_rect().size.y < 560.0:
+		# Téléphone à l'horizontale : les boutons d'abord.
+		_body.text = "Chaque ennemi détruit rapporte des points de skin."
 	_overlay.visible = true
 
 func _show_banner(text: String, duration: float) -> void:
