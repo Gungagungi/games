@@ -31,6 +31,13 @@ const BOSS_BY_WAVE := {
 	25: preload("res://actors/bosses/destroyer_thrall.gd"),
 	30: preload("res://actors/bosses/mutant_robot.gd"),
 }
+## Noms des boss de vague, pour la liste déroulante du titre (les mêmes que
+## leur `display_name`).
+const BOSS_NAMES := {
+	1: "Titan de la Mort", 5: "Chevalier Géant", 10: "Monstre des Égouts",
+	15: "Zombie Titan", 20: "Boss Galaxie", 25: "L'Esclave du Destructeur",
+	30: "Robot géant mutant",
+}
 const DESTROYER := preload("res://actors/bosses/destroyer_boss.gd")
 const CRYSTAL := preload("res://actors/bosses/crystal_boss.gd")
 ## Plafond d'ennemis vivants en même temps : au-delà, l'apparition attend.
@@ -49,6 +56,8 @@ var wave_active := false
 ## Boss en jeu, pour la barre de vie du HUD.
 var boss: Boss = null
 var _boss_alive := false
+## Potion de soin de la vague en cours (voir `_drop_wave_potion`).
+var _wave_potion: Pickup = null
 
 func _ready() -> void:
 	EventBus.boss_defeated.connect(_on_boss_defeated)
@@ -62,6 +71,7 @@ func start_wave(n: int) -> void:
 	spawn_cd = 0.6
 	AudioManager.sfx("wave_start", -4.0)
 	EventBus.wave_started.emit(n)
+	_drop_wave_potion()
 	if GameState.is_boss_wave(n) and BOSS_BY_WAVE.has(n):
 		remaining_to_spawn = 0
 		_spawn_boss(BOSS_BY_WAVE[n])
@@ -69,6 +79,24 @@ func start_wave(n: int) -> void:
 	else:
 		remaining_to_spawn = GameState.enemy_count(n)
 		AudioManager.play_music("dungeon")
+
+## Une potion de soin par vague, sur une case accessible du village entre 20
+## et 46 m du mech, sans limite de durée et signalée par un drapeau. Si celle
+## de la vague précédente n'a pas été ramassée, la nouvelle la remplace : il
+## n'y en a jamais qu'une. Ajout absent de la v2.
+func _drop_wave_potion() -> void:
+	if is_instance_valid(_wave_potion):
+		_wave_potion.queue_free()
+	_wave_potion = null
+	if mech == null or world == null or Village.current == null:
+		return
+	var at := Village.current.spawn_point(mech.flat(), null)
+	var potion := Pickup.potion()
+	potion.lifetime = 0.0
+	potion.flagged = true
+	potion.position = Vector3(at.x, 0.0, at.y)
+	world.call_deferred("add_child", potion)
+	_wave_potion = potion
 
 ## Niveau spécial : le Destructeur seul, sans renforts. La partie se termine
 ## par la gemme dorée qu'il lâche (écoutée par `main.gd`).
