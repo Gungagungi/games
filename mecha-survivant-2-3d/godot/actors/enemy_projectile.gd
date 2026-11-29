@@ -14,6 +14,10 @@ var ignite_dps := 0.0
 var ignite_duration := 0.0
 var impact_sfx := ""
 var life := 5.0
+## Secondes pendant lesquelles les murs ne l'arrêtent pas : les boss
+## traversent les ruines, leurs tirs doivent pouvoir sortir du mur où ils
+## se tiennent.
+var wall_grace := 0.0
 
 func setup(from: Vector3, dir: Vector3, spd: float, dmg: float, r: float, col: Color, k: String) -> void:
 	position = from
@@ -25,7 +29,10 @@ func setup(from: Vector3, dir: Vector3, spd: float, dmg: float, r: float, col: C
 	kind = k
 
 func _ready() -> void:
-	if kind == "arrow":
+	if kind == "ball":
+		# Boule de métal (robots du Destructeur, Robot géant mutant).
+		Shapes.sphere(self, radius, Vector3.ZERO, Shapes.mat(color, 0.8, 0.3), 10)
+	elif kind == "arrow":
 		var shaft := Shapes.box(self, Vector3(0.05, 0.05, 1.0), Vector3.ZERO, Shapes.mat(Color(0.45, 0.35, 0.22)))
 		shaft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		Shapes.box(self, Vector3(0.12, 0.12, 0.18), Vector3(0, 0, -0.5), Shapes.mat(color, 0.5, 0.4))
@@ -46,6 +53,7 @@ func _process(delta: float) -> void:
 	var from := position
 	var to := from + direction * speed * delta
 	life -= delta
+	wall_grace -= delta
 	var mech := get_tree().get_first_node_in_group("player") as Mech
 	if mech != null and mech.alive:
 		var c := mech.center()
@@ -55,7 +63,7 @@ func _process(delta: float) -> void:
 		if Vector2(closest.x - c.x, closest.z - c.z).length() < reach and closest.y < Mech.HEIGHT + radius:
 			_hit(mech)
 			return
-	if life <= 0.0 or (Village.current != null and Village.current.segment_hit(from, to, 0.35) != null):
+	if life <= 0.0 or (wall_grace <= 0.0 and Village.current != null and Village.current.segment_hit(from, to, 0.35) != null):
 		if kind != "arrow":
 			Shapes.burst(get_parent(), position, color, 8, 4.0, 0.12, true)
 		queue_free()

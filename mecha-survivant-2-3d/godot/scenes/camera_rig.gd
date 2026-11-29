@@ -25,6 +25,10 @@ var aim_enemy: Enemy = null
 var shake := 0.0
 ## Distance réellement tenue (raccourcie par les murs).
 var current_dist := DIST
+## Décalage latéral voulu : l'épaule droite en jeu ; négatif dans le garage,
+## pour que le mech apparaisse à droite de l'écran, hors du panneau.
+var lateral_target := SHOULDER
+var _lateral := SHOULDER
 
 func _ready() -> void:
 	fov = 72.0
@@ -50,7 +54,8 @@ func follow(delta: float) -> void:
 	shake = maxf(shake - delta * 3.0, 0.0)
 	var d := look_dir()
 	var pivot := target.position + Vector3(0, HEIGHT, 0)
-	var offset := -d * DIST + right_flat() * SHOULDER
+	_lateral = move_toward(_lateral, lateral_target, delta * 8.0) if delta > 0.0 else lateral_target
+	var offset := -d * DIST + right_flat() * _lateral
 	var wanted := DIST
 	var v := Village.current
 	if v != null:

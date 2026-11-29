@@ -136,3 +136,49 @@ static func flames(parent: Node3D, pos: Vector3, radius := 0.25, amount := 12,
 	p.position = pos
 	parent.add_child(p)
 	return p
+
+## Pose une boîte (taille unité) entre `a` et `b`, d'épaisseur `thickness` :
+## rayons, chaînes, éclairs. Le maillage doit être une `BoxMesh` 1×1×1.
+static func stretch(mi: Node3D, a: Vector3, b: Vector3, thickness: float) -> void:
+	var d := b - a
+	var length := d.length()
+	if length < 0.001:
+		mi.visible = false
+		return
+	mi.visible = true
+	var up := Vector3.UP if absf(d.normalized().y) < 0.98 else Vector3.RIGHT
+	var basis := Basis.looking_at(d / length, up)
+	mi.global_transform = Transform3D(basis.scaled_local(Vector3(thickness, thickness, length)),
+		(a + b) * 0.5)
+
+static var _unit_box: BoxMesh
+
+## Boîte unité partagée, à étirer avec `stretch()`.
+static func unit_box(parent: Node3D, material: Material) -> MeshInstance3D:
+	if _unit_box == null:
+		_unit_box = BoxMesh.new()
+		_unit_box.size = Vector3.ONE
+	var mi := MeshInstance3D.new()
+	mi.mesh = _unit_box
+	mi.material_override = material
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	return mi
+
+## Disque plat posé au sol (télégraphes, flaques) : un cylindre très mince.
+static func disc(parent: Node3D, radius: float, material: Material, y := 0.05) -> MeshInstance3D:
+	var mi := cylinder(parent, radius, 0.04, Vector3(0, y, 0), material, 36)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+## Anneau plat au sol, rayon extérieur 1 (à mettre à l'échelle).
+static func ring(parent: Node3D, inner_ratio: float, material: Material, y := 0.08) -> MeshInstance3D:
+	var t := TorusMesh.new()
+	t.inner_radius = inner_ratio
+	t.outer_radius = 1.0
+	t.rings = 40
+	t.ring_segments = 4
+	var mi := _instance(parent, t, Vector3(0, y, 0), material)
+	mi.scale = Vector3(1, 0.05, 1)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
