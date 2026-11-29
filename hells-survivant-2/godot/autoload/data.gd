@@ -44,14 +44,15 @@ const CORRUPT_COLOR := Color("#e040c0")
 ## l'épée équipée : la forge sert toujours, et les PV des monstres, qui suivent
 ## le niveau de l'épée, restent à sa mesure. Le Gladiateur des enfers porte un
 ## bouclier qui retire `GLADIATOR_GUARD` des dégâts subis, après l'armure.
+## `cost` : or payé une fois pour débloquer la classe (`Save.buy_class`).
 ## `icon` : fichier de `assets/sprites/ui/`.
 const HERO_CLASSES := {
 	"survivant": {"label": "Survivant", "name": "Survivant des enfers",
-		"trait": "Épée au corps à corps", "icon": "class_survivant"},
+		"trait": "Épée au corps à corps", "icon": "class_survivant", "cost": 0},
 	"archer": {"label": "Archer", "name": "Archer infernal",
-		"trait": "Flèches à distance (70 % des dégâts de l'épée), plus de corps à corps", "icon": "class_archer"},
+		"trait": "Flèches à distance (70 % des dégâts de l'épée), plus de corps à corps", "icon": "class_archer", "cost": 250},
 	"gladiateur": {"label": "Gladiateur", "name": "Gladiateur des enfers",
-		"trait": "Bouclier : 25 % de dégâts subis en moins", "icon": "class_gladiateur"},
+		"trait": "Bouclier : 25 % de dégâts subis en moins", "icon": "class_gladiateur", "cost": 370},
 }
 const HERO_CLASS_ORDER := ["survivant", "archer", "gladiateur"]
 const ARROW_DMG_MULT := 0.7

@@ -11,6 +11,8 @@ var _diff_buttons := {}
 var _elem_buttons := {}
 var _class_buttons := {}
 var _class_trait: Label
+## Message après un achat refusé (or insuffisant), à la place de la description.
+var _class_msg := ""
 var _trait: Label
 var _wave_label: Label
 var _wave_info: Label
@@ -174,10 +176,20 @@ func _pick_difficulty(id: String) -> void:
 	Audio.sfx("click")
 	refresh()
 
+## Classe débloquée : on la choisit. Sinon on l'achète si l'or suffit.
 func _pick_class(id: String) -> void:
-	Save.hero_class = id
-	Save.write()
-	Audio.sfx("click")
+	_class_msg = ""
+	if Save.owns_class(id):
+		Save.hero_class = id
+		Save.write()
+		Audio.sfx("click")
+	elif Save.buy_class(id):
+		Audio.sfx("purchase")
+	else:
+		var cls: Dictionary = Data.HERO_CLASSES[id]
+		_class_msg = "%s : %d or pour la débloquer, il t'en manque %d" % [
+			cls["name"], cls["cost"], int(cls["cost"]) - Save.gold]
+		Audio.sfx("click")
 	refresh()
 
 func _pick_element(id: String) -> void:
@@ -193,10 +205,13 @@ func refresh() -> void:
 		(_diff_buttons[id] as Button).set_pressed_no_signal(id == Game.difficulty)
 	for id in _elem_buttons:
 		(_elem_buttons[id] as Button).set_pressed_no_signal(id == Game.element)
-	for id in _class_buttons:
-		(_class_buttons[id] as Button).set_pressed_no_signal(id == Save.hero_class)
+	for id: String in _class_buttons:
+		var b := _class_buttons[id] as Button
+		b.set_pressed_no_signal(id == Save.hero_class)
+		var c: Dictionary = Data.HERO_CLASSES[id]
+		b.text = String(c["label"]) if Save.owns_class(id) else "%s — %d or" % [c["label"], c["cost"]]
 	var cls: Dictionary = Data.HERO_CLASSES[Save.hero_class]
-	_class_trait.text = "%s : %s" % [cls["name"], cls["trait"]]
+	_class_trait.text = _class_msg if _class_msg != "" else "%s : %s" % [cls["name"], cls["trait"]]
 	var elem := Game.elem()
 	var final := Data.final_boss(Game.element)
 	var tag := "  —  boss final en vague %d" % final["wave"] if not final.is_empty() else ""
@@ -238,9 +253,11 @@ func handle_key(key: Key) -> void:
 			Game.element = Data.ELEMENT_ORDER[(e + 1) % ne]
 			Game.set_start_wave(Game.start_wave)
 		KEY_C:
-			var c := Data.HERO_CLASS_ORDER.find(Save.hero_class)
-			Save.hero_class = Data.HERO_CLASS_ORDER[(c + 1) % Data.HERO_CLASS_ORDER.size()]
+			# Seulement parmi les classes débloquées : une touche n'achète rien.
+			var c := Save.owned_classes.find(Save.hero_class)
+			Save.hero_class = Save.owned_classes[(c + 1) % Save.owned_classes.size()]
 			Save.write()
+			_class_msg = ""
 		KEY_A, KEY_PAGEDOWN:
 			Game.set_start_wave(Game.start_wave - 1)
 		KEY_E, KEY_PAGEUP:

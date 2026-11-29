@@ -112,7 +112,8 @@ Les scénarios passent l'écran-titre **au clavier** (Z/S, C, Entrée, B), sans
 clic sur un bouton : changer la mise en page du menu ne les casse pas.
 `hs2-boss-rush.js` écrit aussi `<sortie>-menu.png` et `<sortie>-intro.png`,
 `hs2-gameplay.js` `<sortie>-menu.png` ; `HS2_CLASS_STEPS=N` y presse N fois C
-(classe suivante) avant d'entrer dans l'arène. Le clic qui donne le focus au
+(classe débloquée suivante) avant d'entrer dans l'arène — sans effet sur une
+sauvegarde neuve, où seul le Survivant est débloqué. Le clic qui donne le focus au
 canevas vise un coin vide (12, 300) : en bas du menu, il tombait sur un bouton.
 Chromium headless fait tourner le wasm bien plus lentement que le temps réel :
 7 s d'attente ne donnent qu'une seconde de combat environ.
@@ -180,14 +181,22 @@ et souris ne changent pas.
 
 ### Classes de personnage
 
-Absentes de la v1. Rangée « Classe de personnage » du menu, sous les éléments
-(touche C pour passer à la suivante). Le choix est **sauvegardé**
-(`Save.hero_class`, défaut `survivant`) ; les règles sont dans
-`Data.HERO_CLASSES`.
+Absentes de la v1. Rangée « Classe de personnage » du menu, sous les éléments.
+Les règles sont dans `Data.HERO_CLASSES`.
+
+- **Achat** : l'Archer coûte **250 or**, le Gladiateur **370 or**, payés une
+  fois pour toutes (`Save.buy_class`, `Save.owned_classes`, sauvegardé). Le
+  bouton d'une classe verrouillée affiche son prix ; un clic l'achète et la
+  choisit si l'or suffit, sinon la ligne sous la rangée dit combien il manque.
+- **Choix** : clic sur une classe débloquée, ou touche C, qui ne parcourt que
+  les classes débloquées (une touche n'achète jamais rien). Sauvegardé
+  (`Save.hero_class`, défaut `survivant`, ramené au Survivant si la classe
+  sauvegardée n'est pas possédée).
+- Le mode smoke débloque toutes les classes dès qu'on passe `--class=X`.
 
 | Classe | Effet |
 | --- | --- |
-| Survivant des enfers | le héros de la v1, épée au corps à corps |
+| Survivant des enfers | gratuit : le héros de la v1, épée au corps à corps |
 | Archer infernal | **plus de corps à corps** : chaque coup (clic, Espace, toucher) tire une flèche (`Arrow`, `World._shoot_arrow`) dans la direction du héros, à la cadence de l'épée. Elle touche le premier ennemi sur sa route (`_update_arrows`), à **70 % des dégâts de l'épée équipée** (`ARROW_DMG_MULT`), et se perd après 420 px. L'arc (`player/bow`) remplace l'épée dans le calque `sword` et se corrompt comme elle ; la flèche prend la couleur de l'estoc |
 | Gladiateur des enfers | **bouclier** (`player/shield`, calque `shield`) : 25 % de dégâts subis en moins (`GLADIATOR_GUARD`), appliqués dans `World.hit_player` après l'armure. Pas de contrepartie |
 

@@ -172,6 +172,7 @@ func _start_smoke_if_asked() -> void:
 			Game.difficulty = a.trim_prefix("--difficulty=")
 		elif a.begins_with("--class="):
 			Save.hero_class = a.trim_prefix("--class=")
+			Save.owned_classes.assign(Data.HERO_CLASS_ORDER)
 		elif a.begins_with("--duration="):
 			_smoke_left = float(a.trim_prefix("--duration="))
 	# En mémoire seulement : Save.write() ne fait rien en mode smoke.
