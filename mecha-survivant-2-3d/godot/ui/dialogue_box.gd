@@ -36,11 +36,15 @@ func _ready() -> void:
 	dim.color = Color(0.0, 0.0, 0.0, 0.55)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
+	# Centrée au milieu de l'écran par un CenterContainer plein écran. Avant,
+	# le panneau était ancré en bas au centre puis déplacé de `-w / 2` en
+	# `position.x`, qui se compte depuis le bord gauche du parent et non
+	# depuis l'ancre : la réplique sortait à moitié par la gauche.
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(center)
 	var panel := PanelContainer.new()
-	panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	panel.position.y = -40
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.05, 0.05, 0.08, 0.92)
 	style.border_color = Color(1.0, 0.55, 0.3, 0.8)
@@ -48,7 +52,7 @@ func _ready() -> void:
 	style.set_content_margin_all(18)
 	style.set_corner_radius_all(6)
 	panel.add_theme_stylebox_override("panel", style)
-	add_child(panel)
+	center.add_child(panel)
 	_panel = panel
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
@@ -79,7 +83,6 @@ func _show(speaker: String, text: String) -> void:
 	var w := minf(640.0, vp.x - 32.0)
 	_panel.custom_minimum_size = Vector2(w, 0)
 	_text.custom_minimum_size = Vector2(w - 36.0, 0)
-	_panel.position.x = -w * 0.5
 	_speaker.text = speaker
 	_text.text = text
 	_hint.text = "touche l'écran pour continuer" if GameState.touch_mode else "clic ou touche pour continuer"

@@ -11,6 +11,10 @@ const IGNITE_DPS := 8.0
 const IGNITE_DURATION := 2.5
 const ENRAGE_DELAY := 6.0
 const FLAME := Color(0.95, 0.45, 0.15)
+## Rayons des tirs, en pixels de la v2 (5 et 12 là-bas) : réduits ici, vus
+## de l'épaule, flèche et boule de feu masquaient une bonne part de l'écran.
+const FIRE_ARROW_RADIUS := 3.0
+const FIREBALL_RADIUS := 7.0
 
 ## Temps écoulé depuis le dernier coup reçu par CE squelette : c'est la
 ## pression du combat qui déclenche la boule de feu, pas un simple minuteur.
@@ -38,7 +42,7 @@ func _behaviour(delta: float) -> void:
 	if _shot_cd <= 0.0 and dist <= FIRE_RANGE and sees:
 		_shot_cd = FIRE_SHOT_INTERVAL
 		_draw = 1.0
-		var arrow := shoot(300.0, FIRE_ARROW_DAMAGE, 5.0, FLAME, "fire_arrow")
+		var arrow := shoot(300.0, FIRE_ARROW_DAMAGE, FIRE_ARROW_RADIUS, FLAME, "fire_arrow")
 		arrow.ignite_dps = IGNITE_DPS
 		arrow.ignite_duration = IGNITE_DURATION
 	_pressure_timer += delta
@@ -48,7 +52,7 @@ func _behaviour(delta: float) -> void:
 
 func _enrage_fireball() -> void:
 	AudioManager.sfx("flameling_cast", -4.0)
-	var ball := shoot(260.0, mech.max_hp * 0.5, 12.0, Color(0.98, 0.35, 0.1), "fireball")
+	var ball := shoot(260.0, mech.max_hp * 0.5, FIREBALL_RADIUS, Color(0.98, 0.35, 0.1), "fireball")
 	ball.impact_sfx = "fireball_impact"
 
 func take_damage(amount: float, at: Vector3) -> void:

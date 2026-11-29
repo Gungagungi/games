@@ -59,6 +59,15 @@ diffère, c'est un bug, sauf les écarts listés ici.
   libre la plus proche (`Boss.free_spot`). `nearest_free()` rend la position
   telle quelle quand sa case est libre, et un ennemi posé au bord d'une case
   chevauche le mur voisin sans plus pouvoir en sortir.
+- **Potion de vague** : une potion de soin par vague, posée sur une case
+  accessible entre 20 et 46 m du mech, sans limite de durée, sous un drapeau
+  qui dépasse des toits (`WaveManager._drop_wave_potion`, `Pickup.flagged`).
+  Celle d'avant, si elle traîne, disparaît : une seule à la fois. La v2 n'en
+  donnait qu'au niveau du Destructeur.
+- **Squelette de feu** : flèche de rayon 3 px au lieu de 5, boule de feu de
+  7 px au lieu de 12 (touche comprise). Vus de l'épaule, ces tirs cachaient
+  l'écran ; la flèche a maintenant une forme de flèche (`fire_arrow` dans
+  `EnemyProjectile`).
 - **Skins** : seul le skin 1 a les stats de la v2 ; les autres les modulent
   (voir « Skins »).
 
@@ -67,6 +76,8 @@ diffère, c'est un bug, sauf les écarts listés ici.
 - Souris : viser (pointeur verrouillé au premier clic), clic gauche maintenu :
   tirer. ZQSD / WASD / flèches : marcher (touches **physiques**). Maj ou
   Espace : dash. F (ou E) : onde de choc, une fois débloquée. Échap : pause.
+  P : retour au menu principal (partie, pause ou écran de pouvoirs ; une
+  réplique ouverte avale la touche pour se fermer).
 - **Tir automatique**, bascule T ou clic droit (bouton TIR au doigt) : le
   mech tire seul sur l'ennemi sous le réticule, sinon le plus près du réticule
   dans un cône de 12°, sinon le plus proche à moins de 12 m dans n'importe
@@ -79,7 +90,10 @@ diffère, c'est un bug, sauf les écarts listés ici.
   boutons TIR (bascule du tir automatique), DASH et ONDE en bas à droite.
 - Écran-titre : des **boutons** (JOUER, GARAGE, LE DESTRUCTEUR D'UNIVERS,
   PHASE 5, puis ENTRAÎNEMENT : LE CRISTAL une fois débloqué) ; Entrée lance
-  une partie. Un clic ailleurs ne fait rien, ni sur l'écran de fin, qui a
+  une partie. Au-dessus, la liste déroulante NIVEAU (`main._level_picker`)
+  choisit la vague de départ de JOUER, de 1 à 30, avec les pouvoirs qu'on
+  aurait eus ; une telle partie compte pour les skins, contrairement au
+  raccourci de capture `?vague=N`. Un clic ailleurs ne fait rien, ni sur l'écran de fin, qui a
   ses propres boutons. Au doigt, ces boutons passent par l'émulation souris :
   `_touch_input` ignore les touchers sur le titre et la fin.
 - Répliques des boss (`ui/dialogue_box.gd`) : le jeu est figé jusqu'au clic,
@@ -255,8 +269,8 @@ squelette de feu et ombre 10, squelette, zombie, flameling et robot 5.
 
 - Les points **s'additionnent et ne se dépensent pas** : un skin est débloqué
   dès que le total atteint son seuil. Une partie complète en rapporte
-  environ 8 000 ; les seuils mettent les dix premiers à deux ou trois parties
-  complètes, les vingt à une quinzaine.
+  environ 8 000 ; les seuils vont de 100 à 10 000 (le plus cher), soit les
+  dix premiers dans la première partie, les vingt en un peu plus d'une.
 - **Rangs 1 à 10** : +3 % de blindage et de dégâts par rang. **Élite (11 à
   20)** : +40 à +130 % de blindage, +37 à +100 % de dégâts, recharges du dash
   et de l'onde −3 à −30 %, onde +10 à +100 %, endurance +5 à +50 %, plus un

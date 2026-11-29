@@ -225,6 +225,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		if state == State.TITLE and not garage.visible and event.keycode in [KEY_ENTER, KEY_KP_ENTER]:
 			_start_game("waves")
 			return
+		# P : retour au menu principal depuis la partie, la pause ou l'écran
+		# de pouvoirs (touche physique, comme ZQSD). Une réplique ouverte
+		# avale la touche pour se fermer : il faut alors appuyer deux fois.
+		if event.physical_keycode == KEY_P and not event.echo and in_play():
+			get_viewport().set_input_as_handled()
+			_back_to_title()
+			return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
 			# Titre et fin de partie : seuls leurs boutons agissent.
@@ -775,6 +782,7 @@ func _resume_or_start() -> void:
 			_capture_mouse()
 
 func _back_to_title() -> void:
+	upgrade_screen.visible = false
 	_clear_transients()
 	village.generate()
 	mech.skin_index = Progress.skin
@@ -799,7 +807,7 @@ func _pause() -> void:
 	_release_stick()
 	_title.text = "PAUSE"
 	_title.add_theme_color_override("font_color", Color(1, 0.8, 0.4))
-	_subtitle.text = "Cliquer pour reprendre"
+	_subtitle.text = "Cliquer pour reprendre  ·  P : menu principal"
 	_body.text = ""
 	_set_menu([["ABANDONNER", _back_to_title]])
 	_overlay.visible = true
@@ -964,6 +972,9 @@ func _set_menu(items: Array) -> void:
 			row.alignment = BoxContainer.ALIGNMENT_CENTER
 			row.add_theme_constant_override("separation", 12)
 			_menu.add_child(row)
+		if item is Control:
+			row.add_child(item)
+			continue
 		var b := Button.new()
 		b.text = str(item[0])
 		b.focus_mode = Control.FOCUS_NONE
@@ -996,7 +1007,7 @@ func _show_title() -> void:
 	_subtitle.text = "Skin : %s   ·   %d points   ·   %d / %d skins" % [
 		Skins.get_skin(Progress.skin)["name"], Progress.points,
 		Skins.unlocked_count(Progress.points), Skins.count()]
-	var items: Array = [["JOUER", _start_game.bind("waves")], ["GARAGE", _open_garage], "|",
+	var items: Array = [_level_picker(), "|", ["JOUER", _start_game.bind("waves")], ["GARAGE", _open_garage], "|",
 		["LE DESTRUCTEUR D'UNIVERS", _start_game.bind("destroyer")],
 		["PHASE 5", _start_game.bind("destroyer_final")]]
 	if Progress.crystal_unlocked:
@@ -1004,12 +1015,45 @@ func _show_title() -> void:
 	_set_menu(items)
 	_body.text = "Trente vagues, un boss toutes les cinq ; chaque ennemi détruit rapporte des points de skin.\n" \
 		+ "Souris : viser  ·  Clic gauche : tirer  ·  ZQSD / WASD : marcher  ·  Maj ou Espace : dash\n" \
-		+ "F : onde de choc  ·  T ou clic droit : tir automatique  ·  Échap : pause\n" \
+		+ "F : onde de choc  ·  T ou clic droit : tir automatique  ·  Échap : pause  ·  P : menu\n" \
 		+ "Sur mobile : glisser à gauche pour marcher, à droite pour viser."
 	if get_viewport().get_visible_rect().size.y < 560.0:
 		# Téléphone à l'horizontale : les boutons d'abord.
 		_body.text = "Chaque ennemi détruit rapporte des points de skin."
 	_overlay.visible = true
+
+## Liste déroulante du titre : la vague de départ de JOUER (et d'Entrée),
+## de 1 à 30, boss nommés. Partir plus loin accorde les pouvoirs qu'on
+## aurait eus (`_start_game`), et la partie compte pour les skins —
+## contrairement au raccourci de capture `?vague=N`.
+func _level_picker() -> Control:
+	var narrow := get_viewport().get_visible_rect().size.x < 700.0
+	var font := 16 if narrow else 20
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var label := Label.new()
+	label.text = "NIVEAU"
+	label.add_theme_font_size_override("font_size", font)
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	label.add_theme_constant_override("outline_size", 6)
+	row.add_child(label)
+	var pick := OptionButton.new()
+	pick.focus_mode = Control.FOCUS_NONE
+	pick.custom_minimum_size = Vector2(240 if narrow else 330, 44 if narrow else 50)
+	pick.add_theme_font_size_override("font_size", font)
+	pick.get_popup().add_theme_font_size_override("font_size", font)
+	for w in range(1, GameState.FINAL_WAVE + 1):
+		var text := "Vague %d" % w
+		if WaveManager.BOSS_NAMES.has(w):
+			text += " — %s" % WaveManager.BOSS_NAMES[w]
+		pick.add_item(text, w)
+	pick.select(_start_wave - 1)
+	pick.item_selected.connect(func(i: int) -> void:
+		AudioManager.sfx("ui_click", -6.0)
+		_start_wave = pick.get_item_id(i)
+		_debug_start = false)
+	row.add_child(pick)
+	return row
 
 func _show_banner(text: String, duration: float) -> void:
 	_banner.text = text
