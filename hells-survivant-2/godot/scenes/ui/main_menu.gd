@@ -9,10 +9,8 @@ signal boss_rush_requested
 
 var _diff_buttons := {}
 var _elem_buttons := {}
-var _class_buttons := {}
-var _class_trait: Label
-## Message après un achat refusé (or insuffisant), à la place de la description.
-var _class_msg := ""
+var _class_button: Button
+var _class_select: ClassSelect
 var _trait: Label
 var _wave_label: Label
 var _wave_info: Label
@@ -84,24 +82,6 @@ func _ready() -> void:
 	_trait.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_trait)
 
-	box.add_child(_section("Classe de personnage"))
-	var classes := HBoxContainer.new()
-	classes.alignment = BoxContainer.ALIGNMENT_CENTER
-	classes.add_theme_constant_override("separation", 12)
-	box.add_child(classes)
-	for id in Data.HERO_CLASS_ORDER:
-		var cls: Dictionary = Data.HERO_CLASSES[id]
-		var b := UiTheme.button(cls["label"], Vector2(176, 40))
-		b.icon = load("res://assets/sprites/ui/%s.png" % cls["icon"])
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.toggle_mode = true
-		b.pressed.connect(_pick_class.bind(id))
-		classes.add_child(b)
-		_class_buttons[id] = b
-	_class_trait = UiTheme.label("", 15, UiTheme.MUTED)
-	_class_trait.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_class_trait)
-
 	# Sélecteur de niveau : départ direct à la vague choisie (« téléportation »).
 	box.add_child(_section("Vague de départ"))
 	var waves := HBoxContainer.new()
@@ -120,6 +100,13 @@ func _ready() -> void:
 	_wave_info = UiTheme.label("", 14, UiTheme.MUTED)
 	_wave_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_wave_info)
+
+	# Classe de personnage : ouvre l'écran de choix et d'achat (`ClassSelect`).
+	var class_row := CenterContainer.new()
+	box.add_child(class_row)
+	_class_button = UiTheme.button("Classe de personnage", Vector2(300, 44), 20)
+	_class_button.pressed.connect(open_classes)
+	class_row.add_child(_class_button)
 
 	var actions := HBoxContainer.new()
 	actions.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -150,6 +137,11 @@ func _ready() -> void:
 	_hints.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_hints)
 
+	_class_select = ClassSelect.new()
+	_class_select.visible = false
+	_class_select.closed.connect(refresh)
+	add_child(_class_select)
+
 	var version := UiTheme.label(GameVersion.read(), 12, UiTheme.MUTED)
 	add_child(version)
 	version.set_anchor_and_offset(SIDE_LEFT, 0.0, 10)
@@ -176,21 +168,9 @@ func _pick_difficulty(id: String) -> void:
 	Audio.sfx("click")
 	refresh()
 
-## Classe débloquée : on la choisit. Sinon on l'achète si l'or suffit.
-func _pick_class(id: String) -> void:
-	_class_msg = ""
-	if Save.owns_class(id):
-		Save.hero_class = id
-		Save.write()
-		Audio.sfx("click")
-	elif Save.buy_class(id):
-		Audio.sfx("purchase")
-	else:
-		var cls: Dictionary = Data.HERO_CLASSES[id]
-		_class_msg = "%s : %d or pour la débloquer, il t'en manque %d" % [
-			cls["name"], cls["cost"], int(cls["cost"]) - Save.gold]
-		Audio.sfx("click")
-	refresh()
+func open_classes() -> void:
+	Audio.sfx("click")
+	_class_select.open()
 
 func _pick_element(id: String) -> void:
 	Game.element = id
@@ -205,21 +185,17 @@ func refresh() -> void:
 		(_diff_buttons[id] as Button).set_pressed_no_signal(id == Game.difficulty)
 	for id in _elem_buttons:
 		(_elem_buttons[id] as Button).set_pressed_no_signal(id == Game.element)
-	for id: String in _class_buttons:
-		var b := _class_buttons[id] as Button
-		b.set_pressed_no_signal(id == Save.hero_class)
-		var c: Dictionary = Data.HERO_CLASSES[id]
-		b.text = String(c["label"]) if Save.owns_class(id) else "%s — %d or" % [c["label"], c["cost"]]
 	var cls: Dictionary = Data.HERO_CLASSES[Save.hero_class]
-	_class_trait.text = _class_msg if _class_msg != "" else "%s : %s" % [cls["name"], cls["trait"]]
+	_class_button.icon = load("res://assets/sprites/ui/%s.png" % cls["icon"])
+	_class_select.refresh()
 	var elem := Game.elem()
 	var final := Data.final_boss(Game.element)
 	var tag := "  —  boss final en vague %d" % final["wave"] if not final.is_empty() else ""
 	_trait.text = "%s : %s%s" % [elem["label"], elem["trait"], tag]
 	_wave_label.text = "Vague %d" % Game.start_wave
 	_wave_info.text = _wave_description(Game.start_wave)
-	_equip.text = "Équipement : %s — %s — Or : %d" % [
-		Save.item_name(Save.sword(), true), Save.item_name(Save.armor(), false), Save.gold]
+	_equip.text = "%s — %s — %s — Or : %d" % [
+		cls["label"], Save.item_name(Save.sword(), true), Save.item_name(Save.armor(), false), Save.gold]
 	if Save.eyes > 0:
 		_equip.text += " — Œil corrompu : %d" % Save.eyes
 	_hints.text = "QD : difficulté — ZS : élément — C : classe — AE : vague — Entrée : combattre — B : conclave — I : forge — M : %s" % (
@@ -237,6 +213,9 @@ func _wave_description(w: int) -> String:
 ## Commandes clavier de la v1. Z/S bouclent sur les 7 éléments et le Chaos :
 ## la v1 bouclait sur 6 et sautait l'Ombre au clavier.
 func handle_key(key: Key) -> void:
+	if _class_select.visible:
+		_class_select.handle_key(key)
+		return
 	var d := Data.DIFFICULTY_ORDER.find(Game.difficulty)
 	var e := Data.ELEMENT_ORDER.find(Game.element)
 	var nd := Data.DIFFICULTY_ORDER.size()
@@ -253,11 +232,8 @@ func handle_key(key: Key) -> void:
 			Game.element = Data.ELEMENT_ORDER[(e + 1) % ne]
 			Game.set_start_wave(Game.start_wave)
 		KEY_C:
-			# Seulement parmi les classes débloquées : une touche n'achète rien.
-			var c := Save.owned_classes.find(Save.hero_class)
-			Save.hero_class = Save.owned_classes[(c + 1) % Save.owned_classes.size()]
-			Save.write()
-			_class_msg = ""
+			open_classes()
+			return
 		KEY_A, KEY_PAGEDOWN:
 			Game.set_start_wave(Game.start_wave - 1)
 		KEY_E, KEY_PAGEUP:

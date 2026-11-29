@@ -5,10 +5,10 @@
 //
 // Aucune coordonnée de clic : l'écran-titre se pilote au clavier comme la v1
 // (Z/S pour l'élément, Entrée pour combattre). HS2_ELEMENT_STEPS avance d'autant
-// d'éléments depuis « Sang » (1 = Violence, 3 = Feu, 5 = Ombre…), HS2_CLASS_STEPS
-// de classes de personnage par la touche C (1 = Archer, 2 = Gladiateur, depuis
-// la classe sauvegardée, Survivant au premier lancement). Le menu est aussi
-// capturé dans <sortie>-menu.png.
+// d'éléments depuis « Sang » (1 = Violence, 3 = Feu, 5 = Ombre…). HS2_CLASS=1|2|3
+// ouvre l'écran des classes et y choisit la classe (si elle est débloquée : sur
+// une sauvegarde neuve, seul le Survivant l'est). Le menu est aussi capturé dans
+// <sortie>-menu.png.
 
 const BOOT_MS = 15000;
 const PLAY_MS = parseInt(process.env.HS2_PLAY_MS || "9000", 10);
@@ -24,10 +24,16 @@ module.exports = async ({ page, out }) => {
     await page.keyboard.press("KeyS");
     await sleep(150);
   }
-  const classSteps = parseInt(process.env.HS2_CLASS_STEPS || "0", 10);
-  for (let i = 0; i < classSteps; i++) {
+  // Écran des classes : C l'ouvre, 1/2/3 choisissent une classe débloquée
+  // (jamais d'achat au clavier), Échap le referme. Capturé dans <sortie>-classes.png.
+  const cls = process.env.HS2_CLASS;
+  if (cls) {
     await page.keyboard.press("KeyC");
-    await sleep(150);
+    await sleep(400);
+    await page.keyboard.press(`Digit${cls}`);
+    await sleep(300);
+    await page.screenshot({ path: out.replace(/\.png$/, "-classes.png") });
+    await page.keyboard.press("Escape");
   }
   await sleep(300);
   await page.screenshot({ path: out.replace(/\.png$/, "-menu.png") });
