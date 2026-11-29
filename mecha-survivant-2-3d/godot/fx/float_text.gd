@@ -4,8 +4,18 @@ extends Label3D
 ## tourné vers la caméra, taille fixe à l'écran, visible à travers le décor.
 
 const DURATION := 0.7
+const MAX_ALIVE := 24
+
+## Chiffres à l'écran en ce moment (plafonnés par `main._on_float_text`).
+static var alive := 0
 
 var _t := 0.0
+
+func _enter_tree() -> void:
+	alive += 1
+
+func _exit_tree() -> void:
+	alive -= 1
 
 func _init(text_value: String, col: Color) -> void:
 	text = text_value

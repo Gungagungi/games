@@ -52,6 +52,14 @@ func _ready() -> void:
 	_phase = randf() * TAU
 	_body = Shapes.pivot(self, Vector3.ZERO)
 	_build_body()
+	# Émission allumée une fois pour toutes, noire au repos : le flash ne
+	# change que sa couleur. Basculer `emission_enabled` change de variante
+	# de shader, et Godot libère une variante dès que plus aucun matériau ne
+	# s'en sert — chaque coup isolé la recompilait (saccade nette sur le web,
+	# surtout sous Edge, où ANGLE traduit chaque shader en Direct3D).
+	for m in _mats:
+		m.emission_enabled = true
+		m.emission = Color.BLACK
 	_on_spawn()
 
 ## Échelle du modèle : les silhouettes sont dessinées pour un rayon de 0,8 m.
@@ -74,10 +82,10 @@ func _process(delta: float) -> void:
 	if not alive or not GameState.running or mech == null or not mech.alive:
 		return
 	_contact_cd = maxf(0.0, _contact_cd - delta)
-	_flash = maxf(_flash - delta * 6.0, 0.0)
-	for m in _mats:
-		m.emission_enabled = _flash > 0.0
-		m.emission = Color(1, 1, 1) * _flash * 0.8
+	if _flash > 0.0:
+		_flash = maxf(_flash - delta * 6.0, 0.0)
+		for m in _mats:
+			m.emission = Color(1, 1, 1) * _flash * 0.8
 	_behaviour(delta)
 	_animate(delta)
 	_check_contact()

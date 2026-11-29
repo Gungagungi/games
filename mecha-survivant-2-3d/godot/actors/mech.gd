@@ -82,6 +82,9 @@ func _ready() -> void:
 
 func _build() -> void:
 	_hull_mat = Shapes.mat(Color(0.42, 0.47, 0.52), 0.6, 0.45)
+	# Émission toujours allumée, noire au repos (voir `Enemy._ready()`).
+	_hull_mat.emission_enabled = true
+	_hull_mat.emission = Color.BLACK
 	var dark := Shapes.mat(Color(0.16, 0.17, 0.2), 0.5, 0.6)
 	var accent := Shapes.mat(Color(0.85, 0.55, 0.12), 0.3, 0.5)
 	var cockpit := Shapes.glow_mat(Color(0.25, 0.9, 1.0), 2.0)
@@ -251,7 +254,6 @@ func _animate(delta: float, spd: float) -> void:
 	_thrusters.emitting = is_dashing()
 	_burn_fx.emitting = burn_time > 0.0
 	_hurt_flash = maxf(_hurt_flash - delta * 4.0, 0.0)
-	_hull_mat.emission_enabled = _hurt_flash > 0.0
 	_hull_mat.emission = Color(1, 0.2, 0.1) * _hurt_flash
 	# Bulle de bouclier : à peine visible au repos, vive sous les coups.
 	_shield_flash = maxf(_shield_flash - delta * 3.0, 0.0)
