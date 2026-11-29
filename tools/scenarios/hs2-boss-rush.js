@@ -18,7 +18,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 module.exports = async ({ page, out }) => {
   const suffixed = tag => out.replace(/\.png$/, `-${tag}.png`);
   await sleep(BOOT_MS);
-  await page.mouse.click(450, 590);
+  // Focus du canevas : coin vide, hors du panneau du menu (pas un bouton).
+  await page.mouse.click(12, 300);
   await page.keyboard.press("KeyQ");
   await sleep(150);
   await page.screenshot({ path: suffixed("menu") });

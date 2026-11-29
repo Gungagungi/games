@@ -38,6 +38,29 @@ const CORRUPT_SPEED := 1.25
 const CORRUPT_DODGE := 0.5
 const CORRUPT_COLOR := Color("#e040c0")
 
+## Classes de personnage, au choix dans le menu (sauvegardé : `Save.hero_class`).
+## Le Survivant des enfers est le héros de la v1. L'Archer infernal tire des
+## flèches au lieu de frapper au corps à corps, à `ARROW_DMG_MULT` des dégâts de
+## l'épée équipée : la forge sert toujours, et les PV des monstres, qui suivent
+## le niveau de l'épée, restent à sa mesure. Le Gladiateur des enfers porte un
+## bouclier qui retire `GLADIATOR_GUARD` des dégâts subis, après l'armure.
+## `icon` : fichier de `assets/sprites/ui/`.
+const HERO_CLASSES := {
+	"survivant": {"label": "Survivant", "name": "Survivant des enfers",
+		"trait": "Épée au corps à corps", "icon": "class_survivant"},
+	"archer": {"label": "Archer", "name": "Archer infernal",
+		"trait": "Flèches à distance (70 % des dégâts de l'épée), plus de corps à corps", "icon": "class_archer"},
+	"gladiateur": {"label": "Gladiateur", "name": "Gladiateur des enfers",
+		"trait": "Bouclier : 25 % de dégâts subis en moins", "icon": "class_gladiateur"},
+}
+const HERO_CLASS_ORDER := ["survivant", "archer", "gladiateur"]
+const ARROW_DMG_MULT := 0.7
+## Flèche : px par frame, portée en px.
+const ARROW_SPEED := 9.0
+const ARROW_RANGE := 420.0
+const ARROW_RADIUS := 5.0
+const GLADIATOR_GUARD := 0.25
+
 ## `shoot_mult` allonge le rechargement des tireurs (Ombre, Destruction) :
 ## Difficile garde la cadence de la v1, les deux autres tirent plus lentement.
 ## `sprite` : icône du menu, dans `assets/sprites/ui/difficulty_<id>.png`.

@@ -5,7 +5,9 @@ extends Node2D
 ## combat dans `World`, comme l'objet `player` de la v1.
 
 const SHADER := preload("res://shaders/sprite.gdshader")
-const LAYER_ORDER := ["cloak", "base", "boots", "legs", "body", "head", "sword"]
+## `sword` porte l'arc de l'Archer infernal ; `shield` n'a de texture que pour
+## le Gladiateur des enfers.
+const LAYER_ORDER := ["cloak", "base", "boots", "legs", "body", "head", "shield", "sword"]
 const ARMOR_LAYERS := ["body", "legs", "boots", "head", "cloak"]
 const CORRUPT_DARK := Color(0.16, 0.03, 0.26)
 const CORRUPT_LIGHT := Color(0.86, 0.58, 1.0)
@@ -86,7 +88,9 @@ func refresh_equipment() -> void:
 	_set_layer("base", SPRITE_DIR + "base.png")
 	for key in ["body", "legs", "boots", "head", "cloak"]:
 		_set_layer(key, SPRITE_DIR + "%s_%d.png" % [key, Save.armor_tier])
-	_set_layer("sword", SPRITE_DIR + "sword_%d.png" % Save.sword_tier)
+	# L'arc remplace l'épée ; il se corrompt comme elle.
+	_set_layer("sword", SPRITE_DIR + ("bow.png" if Save.is_archer() else "sword_%d.png" % Save.sword_tier))
+	_set_layer("shield", SPRITE_DIR + "shield.png" if Save.is_gladiator() else "")
 	# Sans armure (« Peau nue Corrompue »), c'est la peau qui se corrompt.
 	var armor_keys: Array = ARMOR_LAYERS.filter(func(k: String) -> bool: return _layers[k].texture != null)
 	if armor_keys.is_empty():
@@ -105,7 +109,7 @@ func refresh_equipment() -> void:
 
 func _set_layer(key: String, path: String) -> void:
 	var s: Sprite2D = _layers[key]
-	s.texture = load(path) if ResourceLoader.exists(path) else null
+	s.texture = load(path) if path != "" and ResourceLoader.exists(path) else null
 
 ## Calque enchanté par l'Œil corrompu, repeint en violet d'après sa
 ## luminance. Fait sur l'image plutôt que par un second matériau : dans
@@ -220,7 +224,11 @@ func _process(delta: float) -> void:
 		_rig.scale.x = -SCALE if facing.x < 0.0 else SCALE
 	var bob := -absf(sin(_t * 11.0)) * 2.0 * SCALE if moving else 0.0
 	var lunge := Vector2.ZERO
-	if attack_timer > 0:
+	if attack_timer > 0 and Save.is_archer():
+		# Tir : léger recul, pas d'estoc.
+		lunge = -facing * 2.0 * SCALE * sin((1.0 - attack_timer / 14.0) * PI)
+		_slash.hide_arc()
+	elif attack_timer > 0:
 		var progress := 1.0 - attack_timer / 14.0
 		lunge = facing * 5.0 * SCALE * sin(progress * PI)
 		var base_angle := facing.angle()

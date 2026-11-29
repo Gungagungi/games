@@ -41,6 +41,11 @@ run --element=chaos --wave=35
 # La Créature cauchemardesque saute, charge et se dédouble : le pilote
 # automatique met plus de 20 s à la finir.
 run --element=chaos --wave=40 --duration=60
+# Classes de personnage : l'Archer infernal tire de loin (échoue si aucune
+# flèche ne touche), le Gladiateur des enfers porte un bouclier.
+run --element=sang --wave=1 --class=archer
+run --element=feu --wave=5 --class=archer
+run --element=violence --wave=10 --class=gladiateur
 # Les 9 boss ensemble, Créature comprise, visités un par un ; échoue si deux
 # boss se superposent, si un boss perd des PV ou bouge pendant son infobulle.
 run --boss-rush --duration=60

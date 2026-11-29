@@ -33,6 +33,10 @@ const RUSH_HUD_TOP := 60.0
 var player: Player
 var enemies: Array[Enemy] = []
 var projectiles: Array[Projectile] = []
+## Flèches de l'Archer infernal (`do_attack`), à part des tirs ennemis.
+var arrows: Array[Arrow] = []
+## Flèches qui ont touché, relevé du mode smoke.
+var arrow_hits := 0
 ## Fiole de soin au sol, une seule à la fois (voir `_drop_potion`).
 var potion: Pickup = null
 ## Créature cauchemardesque vaincue en Chaos : retirée de `enemies`, elle joue
@@ -211,6 +215,9 @@ func clear_run() -> void:
 	for p in projectiles:
 		p.queue_free()
 	projectiles.clear()
+	for a in arrows:
+		a.queue_free()
+	arrows.clear()
 	if potion != null:
 		potion.queue_free()
 		potion = null
@@ -291,6 +298,8 @@ func _tick() -> void:
 	_update_potion()
 	_update_eye()
 	if Game.state == "playing":
+		_update_arrows()
+	if Game.state == "playing":
 		_update_projectiles()
 
 # ---------------------------------------------------------------------------
@@ -351,6 +360,9 @@ func do_attack() -> void:
 	var sword_range: float = sword["range"]
 	player.attack_timer = 14
 	player.attack_cooldown = 22
+	if Save.is_archer():
+		_shoot_arrow(sword_dmg * Data.ARROW_DMG_MULT)
+		return
 	player.start_swing(sword_range)
 	Audio.sfx("attack")
 	var facing_angle := player.facing.angle()
@@ -361,6 +373,40 @@ func do_attack() -> void:
 			continue
 		if absf(angle_difference(d.angle(), facing_angle)) < PI / 2.2:
 			damage_enemy(e, sword_dmg)
+
+## Archer infernal : une flèche dans la direction du héros, à la place du coup
+## d'épée. Même cadence que l'épée.
+func _shoot_arrow(dmg: float) -> void:
+	var a := Arrow.new()
+	a.position = player.position + player.facing * 18.0
+	a.velocity = player.facing * Data.ARROW_SPEED
+	a.dmg = dmg
+	a.color = Data.CORRUPT_COLOR if Save.sword_corrupt else Player.SLASH_COLORS[Save.sword_tier]
+	entities.add_child(a)
+	arrows.append(a)
+	Audio.sfx("throw")
+
+## Une flèche touche le premier ennemi sur sa route, puis disparaît ; elle se
+## perd au bout de `Data.ARROW_RANGE` ou au bord de l'arène.
+func _update_arrows() -> void:
+	for i in range(arrows.size() - 1, -1, -1):
+		var a := arrows[i]
+		a.position += a.velocity
+		a.travelled += Data.ARROW_SPEED
+		var gone := a.travelled > Data.ARROW_RANGE or a.position.x < 0 or a.position.y < 0 \
+			or a.position.x > Data.ARENA.x or a.position.y > Data.ARENA.y
+		if not gone:
+			for e: Enemy in enemies.duplicate():
+				if a.position.distance_to(e.position) < e.radius + Data.ARROW_RADIUS:
+					arrow_hits += 1
+					damage_enemy(e, a.dmg)
+					gone = true
+					break
+		if gone:
+			arrows.remove_at(i)
+			a.queue_free()
+		if Game.state != "playing":
+			return
 
 ## Projette le héros jusqu'à `to` en `frames` frames, en ralentissant à
 ## l'arrivée (champ de force de la Créature cauchemardesque).
@@ -408,6 +454,9 @@ func hit_player(raw_dmg: float) -> void:
 		return
 	var def: float = Save.armor()["def"]
 	var dmg := raw_dmg * (1.0 - def)
+	# Bouclier du Gladiateur des enfers, après l'armure.
+	if Save.is_gladiator():
+		dmg *= 1.0 - Data.GLADIATOR_GUARD
 	player.hp -= dmg
 	player.hurt()
 	shake(2.5)

@@ -1,7 +1,7 @@
 class_name MainMenu
 extends Control
-## Choix de l'arène : difficulté, élément des monstres, accès à la forge et au
-## Conclave des boss.
+## Choix de l'arène : difficulté, élément des monstres, classe de personnage,
+## accès à la forge et au Conclave des boss.
 
 signal start_requested
 signal shop_requested
@@ -9,6 +9,8 @@ signal boss_rush_requested
 
 var _diff_buttons := {}
 var _elem_buttons := {}
+var _class_buttons := {}
+var _class_trait: Label
 var _trait: Label
 var _wave_label: Label
 var _wave_info: Label
@@ -27,10 +29,11 @@ func _ready() -> void:
 	var panel := PanelContainer.new()
 	center.add_child(panel)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
+	# Serré : la rangée des classes doit tenir dans les 600 px de haut.
+	box.add_theme_constant_override("separation", 4)
 	panel.add_child(box)
 
-	var title := UiTheme.label("Hell's Survivant II", 46, UiTheme.GOLD, 8)
+	var title := UiTheme.label("Hell's Survivant II", 40, UiTheme.GOLD, 8)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 	var subtitle := UiTheme.label("Choisis ton arène", 20, UiTheme.EMBER, 4)
@@ -44,7 +47,7 @@ func _ready() -> void:
 	box.add_child(diffs)
 	for id in Data.DIFFICULTY_ORDER:
 		# Même présentation que les éléments : sprite à gauche, texte aligné.
-		var b := UiTheme.button(Data.DIFFICULTIES[id]["label"], Vector2(176, 46))
+		var b := UiTheme.button(Data.DIFFICULTIES[id]["label"], Vector2(176, 40))
 		b.icon = load("res://assets/sprites/ui/difficulty_%s.png" % id)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.toggle_mode = true
@@ -62,7 +65,7 @@ func _ready() -> void:
 	grid_center.add_child(grid)
 	for id in Data.ELEMENT_ORDER:
 		var elem: Dictionary = Data.ELEMENTS[id]
-		var b := UiTheme.button(elem["label"], Vector2(168, 48))
+		var b := UiTheme.button(elem["label"], Vector2(168, 42))
 		b.icon = load("res://assets/sprites/monsters/%s.png" % elem["sprite"])
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.toggle_mode = true
@@ -78,6 +81,24 @@ func _ready() -> void:
 	_trait = UiTheme.label("", 15, UiTheme.MUTED)
 	_trait.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_trait)
+
+	box.add_child(_section("Classe de personnage"))
+	var classes := HBoxContainer.new()
+	classes.alignment = BoxContainer.ALIGNMENT_CENTER
+	classes.add_theme_constant_override("separation", 12)
+	box.add_child(classes)
+	for id in Data.HERO_CLASS_ORDER:
+		var cls: Dictionary = Data.HERO_CLASSES[id]
+		var b := UiTheme.button(cls["label"], Vector2(176, 40))
+		b.icon = load("res://assets/sprites/ui/%s.png" % cls["icon"])
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.toggle_mode = true
+		b.pressed.connect(_pick_class.bind(id))
+		classes.add_child(b)
+		_class_buttons[id] = b
+	_class_trait = UiTheme.label("", 15, UiTheme.MUTED)
+	_class_trait.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_class_trait)
 
 	# Sélecteur de niveau : départ direct à la vague choisie (« téléportation »).
 	box.add_child(_section("Vague de départ"))
@@ -102,19 +123,19 @@ func _ready() -> void:
 	actions.alignment = BoxContainer.ALIGNMENT_CENTER
 	actions.add_theme_constant_override("separation", 20)
 	box.add_child(actions)
-	var start := UiTheme.button("Entrer dans l'arène", Vector2(220, 52), 20)
+	var start := UiTheme.button("Entrer dans l'arène", Vector2(220, 46), 20)
 	start.pressed.connect(func() -> void:
 		Audio.sfx("click")
 		start_requested.emit())
 	actions.add_child(start)
 	# Niveau spécial : ignore l'élément et la vague, garde la difficulté.
-	var rush := UiTheme.button(Data.BOSS_RUSH["name"], Vector2(220, 52), 20)
+	var rush := UiTheme.button(Data.BOSS_RUSH["name"], Vector2(220, 46), 20)
 	rush.icon = load("res://assets/sprites/monsters/%s.png" % Data.final_boss("ombre")["sprite"])
 	rush.pressed.connect(func() -> void:
 		Audio.sfx("click")
 		boss_rush_requested.emit())
 	actions.add_child(rush)
-	var shop := UiTheme.button("Forge infernale", Vector2(220, 52), 20)
+	var shop := UiTheme.button("Forge infernale", Vector2(220, 46), 20)
 	shop.pressed.connect(func() -> void:
 		Audio.sfx("click")
 		shop_requested.emit())
@@ -141,7 +162,7 @@ func _section(text: String) -> Label:
 
 func _wave_button(step: int) -> Button:
 	var text := ("−%d" if step < 0 else "+%d") % absi(step)
-	var b := UiTheme.button(text, Vector2(56, 40), 18)
+	var b := UiTheme.button(text, Vector2(56, 34), 18)
 	b.pressed.connect(func() -> void:
 		Game.set_start_wave(Game.start_wave + step)
 		Audio.sfx("click")
@@ -150,6 +171,12 @@ func _wave_button(step: int) -> Button:
 
 func _pick_difficulty(id: String) -> void:
 	Game.difficulty = id
+	Audio.sfx("click")
+	refresh()
+
+func _pick_class(id: String) -> void:
+	Save.hero_class = id
+	Save.write()
 	Audio.sfx("click")
 	refresh()
 
@@ -166,6 +193,10 @@ func refresh() -> void:
 		(_diff_buttons[id] as Button).set_pressed_no_signal(id == Game.difficulty)
 	for id in _elem_buttons:
 		(_elem_buttons[id] as Button).set_pressed_no_signal(id == Game.element)
+	for id in _class_buttons:
+		(_class_buttons[id] as Button).set_pressed_no_signal(id == Save.hero_class)
+	var cls: Dictionary = Data.HERO_CLASSES[Save.hero_class]
+	_class_trait.text = "%s : %s" % [cls["name"], cls["trait"]]
 	var elem := Game.elem()
 	var final := Data.final_boss(Game.element)
 	var tag := "  —  boss final en vague %d" % final["wave"] if not final.is_empty() else ""
@@ -176,7 +207,7 @@ func refresh() -> void:
 		Save.item_name(Save.sword(), true), Save.item_name(Save.armor(), false), Save.gold]
 	if Save.eyes > 0:
 		_equip.text += " — Œil corrompu : %d" % Save.eyes
-	_hints.text = "QD : difficulté — ZS : élément — AE : vague — Entrée : combattre — B : conclave — I : forge — M : %s" % (
+	_hints.text = "QD : difficulté — ZS : élément — C : classe — AE : vague — Entrée : combattre — B : conclave — I : forge — M : %s" % (
 		"réactiver le son" if Save.muted else "couper le son")
 
 func _wave_description(w: int) -> String:
@@ -206,6 +237,10 @@ func handle_key(key: Key) -> void:
 		KEY_S, KEY_DOWN:
 			Game.element = Data.ELEMENT_ORDER[(e + 1) % ne]
 			Game.set_start_wave(Game.start_wave)
+		KEY_C:
+			var c := Data.HERO_CLASS_ORDER.find(Save.hero_class)
+			Save.hero_class = Data.HERO_CLASS_ORDER[(c + 1) % Data.HERO_CLASS_ORDER.size()]
+			Save.write()
 		KEY_A, KEY_PAGEDOWN:
 			Game.set_start_wave(Game.start_wave - 1)
 		KEY_E, KEY_PAGEUP:
