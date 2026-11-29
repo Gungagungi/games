@@ -108,12 +108,13 @@ HS2_PLAY_MS=7000 node tools/capture.js http://localhost:8124/index.html tools/sh
   --scenario tools/scenarios/hs2-boss-rush.js --no-step
 ```
 
-Les scénarios passent l'écran-titre **au clavier** (Z/S, C, Entrée, B), sans
+Les scénarios passent l'écran-titre **au clavier** (Z/S, Entrée, B), sans
 clic sur un bouton : changer la mise en page du menu ne les casse pas.
 `hs2-boss-rush.js` écrit aussi `<sortie>-menu.png` et `<sortie>-intro.png`,
-`hs2-gameplay.js` `<sortie>-menu.png` ; `HS2_CLASS_STEPS=N` y presse N fois C
-(classe débloquée suivante) avant d'entrer dans l'arène — sans effet sur une
-sauvegarde neuve, où seul le Survivant est débloqué. Le clic qui donne le focus au
+`hs2-gameplay.js` `<sortie>-menu.png` ; avec `HS2_CLASS=1|2|3`, il ouvre
+l'écran des classes (C), y presse ce chiffre, le capture dans
+`<sortie>-classes.png` puis le referme (Échap) — le choix n'a d'effet que sur
+une classe débloquée, et sur une sauvegarde neuve seul le Survivant l'est. Le clic qui donne le focus au
 canevas vise un coin vide (12, 300) : en bas du menu, il tombait sur un bouton.
 Chromium headless fait tourner le wasm bien plus lentement que le temps réel :
 7 s d'attente ne donnent qu'une seconde de combat environ.
@@ -181,17 +182,23 @@ et souris ne changent pas.
 
 ### Classes de personnage
 
-Absentes de la v1. Rangée « Classe de personnage » du menu, sous les éléments.
-Les règles sont dans `Data.HERO_CLASSES`.
+Absentes de la v1. Bouton « Classe de personnage » du menu, au-dessus
+d'« Entrer dans l'arène » (icône de la classe actuelle), ou touche C : il
+ouvre l'écran des classes (`scenes/ui/class_select.gd`, `ClassSelect`), posé
+par-dessus le menu dont il est l'enfant. Une carte par classe : icône, nom,
+effet, état (classe actuelle, débloquée, verrouillée et son prix) et bouton
+Choisir / Acheter. Les règles sont dans `Data.HERO_CLASSES`. La classe
+actuelle s'affiche aussi dans la ligne d'équipement du menu.
 
 - **Achat** : l'Archer coûte **250 or**, le Gladiateur **370 or**, payés une
-  fois pour toutes (`Save.buy_class`, `Save.owned_classes`, sauvegardé). Le
-  bouton d'une classe verrouillée affiche son prix ; un clic l'achète et la
-  choisit si l'or suffit, sinon la ligne sous la rangée dit combien il manque.
-- **Choix** : clic sur une classe débloquée, ou touche C, qui ne parcourt que
-  les classes débloquées (une touche n'achète jamais rien). Sauvegardé
-  (`Save.hero_class`, défaut `survivant`, ramené au Survivant si la classe
-  sauvegardée n'est pas possédée).
+  fois pour toutes (`Save.buy_class`, `Save.owned_classes`, sauvegardé). Un
+  clic sur « Acheter » débloque et choisit la classe si l'or suffit, sinon
+  l'écran dit combien il manque.
+- **Choix** : clic sur une classe débloquée. Au clavier, l'écran ouvert, 1/2/3
+  choisissent une classe débloquée — une touche n'achète jamais rien — et
+  Échap, C ou Entrée referment (`MainMenu.handle_key` lui passe la main ; Espace
+  et B n'y lancent donc pas de partie). Sauvegardé (`Save.hero_class`, défaut
+  `survivant`, ramené au Survivant si la classe sauvegardée n'est pas possédée).
 - Le mode smoke débloque toutes les classes dès qu'on passe `--class=X`.
 
 | Classe | Effet |
@@ -204,8 +211,8 @@ Les règles sont dans `Data.HERO_CLASSES`.
   « Invulnérable » du Conclave et mort des boss s'appliquent comme à l'épée.
 - La forge reste la même pour tous : l'épée achetée fixe aussi les dégâts des
   flèches, et les PV des monstres suivent toujours son niveau.
-- Pour tenir dans les 600 px de haut avec cette rangée, le menu a été resserré
-  (marges, hauteur des boutons, titre).
+- Le menu reste resserré (marges, hauteur des boutons, titre) depuis la
+  première version, où les classes y tenaient sur une rangée.
 
 ### Mode Chaos
 
