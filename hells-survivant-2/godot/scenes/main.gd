@@ -3,7 +3,7 @@ extends Node
 ## clavier de la v1.
 ##
 ## Mode smoke : `godot --headless --path godot -- --smoke [--element=X]
-## [--difficulty=X] [--wave=N] [--duration=S] [--boss-rush]` joue une partie
+## [--difficulty=X] [--class=X] [--wave=N] [--duration=S] [--boss-rush]` joue une partie
 ## accélérée sans rendu puis quitte, avec un code de sortie non nul en cas
 ## d'échec. Le héros y est immortel, équipé au maximum, et combat tout seul.
 ## `--boss-rush` lance le Conclave des boss : le pilote fait le tour des boss,
@@ -170,6 +170,9 @@ func _start_smoke_if_asked() -> void:
 			Game.element = a.trim_prefix("--element=")
 		elif a.begins_with("--difficulty="):
 			Game.difficulty = a.trim_prefix("--difficulty=")
+		elif a.begins_with("--class="):
+			Save.hero_class = a.trim_prefix("--class=")
+			Save.owned_classes.assign(Data.HERO_CLASS_ORDER)
 		elif a.begins_with("--duration="):
 			_smoke_left = float(a.trim_prefix("--duration="))
 	# En mémoire seulement : Save.write() ne fait rien en mode smoke.
@@ -184,7 +187,8 @@ func _start_smoke_if_asked() -> void:
 	if rush:
 		print("[smoke] %s / %s" % [Data.BOSS_RUSH["name"], Game.difficulty])
 	else:
-		print("[smoke] %s / %s, départ vague %d" % [Game.element, Game.difficulty, _smoke_start_wave])
+		print("[smoke] %s / %s / %s, départ vague %d" % [
+			Game.element, Game.difficulty, Save.hero_class, _smoke_start_wave])
 	Game.open_shop()
 	Game.close_shop()
 	if rush:
@@ -225,6 +229,11 @@ func _process(delta: float) -> void:
 		for m: String in BossMoves.played:
 			moves.append("%s×%d" % [m, BossMoves.played[m]])
 		print("[smoke] attaques spéciales : %s" % ", ".join(moves))
+	# Archer infernal : aucune flèche au but, c'est que le tir est cassé.
+	if Save.is_archer():
+		print("[smoke] flèches au but : %d" % world.arrow_hits)
+		if world.arrow_hits == 0:
+			ok = false
 	if world.dodged > 0:
 		print("[smoke] attaques de monstres esquivées (épée corrompue) : %d" % world.dodged)
 	# Créature vaincue : la victoire passe par l'Œil corrompu ramassé.
@@ -273,7 +282,9 @@ func _drive_smoke_player() -> void:
 	if nearest == null:
 		return
 	var to := nearest.position - p.position
-	if to.length() > float(Save.sword()["range"]) * 0.7:
+	# L'archer tire de loin ; l'épée frappe à 70 % de sa portée.
+	var reach := Data.ARROW_RANGE * 0.5 if Save.is_archer() else float(Save.sword()["range"]) * 0.7
+	if to.length() > reach:
 		world.smoke_dir = to.normalized()
 	if to != Vector2.ZERO:
 		p.facing = to.normalized()

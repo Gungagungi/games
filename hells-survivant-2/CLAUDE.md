@@ -13,7 +13,8 @@ interface et sons en fichiers, là où la v1 dessinait des formes au Canvas 2D e
 synthétisait tout en Web Audio. S'y ajoutent deux modes absents de la v1 : le
 **Chaos** (voir « Mode Chaos ») et le niveau spécial **Conclave des boss**
 (voir « Conclave des boss »), ainsi qu'une **attaque spéciale par boss** au
-moins, en plus de leur logique de la v1 (voir « Attaques spéciales des boss »).
+moins, en plus de leur logique de la v1 (voir « Attaques spéciales des boss »),
+et trois **classes de personnage** (voir « Classes de personnage »).
 
 **En ligne** : <https://jeux.lambertdeharosanchez.com/hells-survivant-2/>, lié
 depuis le portail du dépôt. Premier chargement de quelques secondes (≈ 40 Mo de
@@ -54,15 +55,18 @@ exactement.
 
 ## Vérification
 
-`scripts/check.sh` joue neuf parties accélérées via le mode smoke de
+`scripts/check.sh` joue douze parties accélérées via le mode smoke de
 `scenes/main.gd` (`--headless -- --smoke [--element=X] [--difficulty=X]
-[--wave=N] [--duration=S] [--boss-rush]`) : vagues ordinaires (Sang, vague 1),
+[--class=X] [--wave=N] [--duration=S] [--boss-rush]`) : vagues ordinaires (Sang, vague 1),
 boss de mêlée (Feu, vague 5), boss tireur de briques en Difficile (Destruction,
 vague 10), Sbire de l'ombre (Ombre, vague 25), et boss final jusqu'à la **victoire** (Ombre, vague 30), puis trois
 parties Chaos : vagues mélangées (vague 1), dernier boss de la file (vague 35)
 et Créature cauchemardesque jusqu'à la victoire (vague 40, sur 60 s au lieu de
 20 : elle saute, charge et se dédouble, le pilote automatique met plus
-longtemps à la finir), enfin le Conclave des boss (60 s aussi), où le pilote
+longtemps à la finir), trois parties pour les classes (Archer infernal en Sang
+vague 1 et Feu vague 5 : le pilote tire à mi-portée et la partie échoue si
+aucune flèche ne touche, `[smoke] flèches au but : N` ; Gladiateur des enfers
+en Violence vague 10), enfin le Conclave des boss (60 s aussi), où le pilote
 fait le tour des boss, un toutes les 4 s de jeu. Chaque apparition de boss est
 écrite dans la sortie (`[smoke] vague N : <boss>`), et en fin de partie le
 nombre de fois où chaque attaque spéciale a été lancée (`[smoke] attaques
@@ -104,9 +108,13 @@ HS2_PLAY_MS=7000 node tools/capture.js http://localhost:8124/index.html tools/sh
   --scenario tools/scenarios/hs2-boss-rush.js --no-step
 ```
 
-Les scénarios passent l'écran-titre **au clavier** (Z/S, Entrée, B), sans
-coordonnée de clic : changer la mise en page du menu ne les casse pas.
-`hs2-boss-rush.js` écrit aussi `<sortie>-menu.png` et `<sortie>-intro.png`.
+Les scénarios passent l'écran-titre **au clavier** (Z/S, C, Entrée, B), sans
+clic sur un bouton : changer la mise en page du menu ne les casse pas.
+`hs2-boss-rush.js` écrit aussi `<sortie>-menu.png` et `<sortie>-intro.png`,
+`hs2-gameplay.js` `<sortie>-menu.png` ; `HS2_CLASS_STEPS=N` y presse N fois C
+(classe débloquée suivante) avant d'entrer dans l'arène — sans effet sur une
+sauvegarde neuve, où seul le Survivant est débloqué. Le clic qui donne le focus au
+canevas vise un coin vide (12, 300) : en bas du menu, il tombait sur un bouton.
 Chromium headless fait tourner le wasm bien plus lentement que le temps réel :
 7 s d'attente ne donnent qu'une seconde de combat environ.
 
@@ -170,6 +178,34 @@ et souris ne changent pas.
 - **Commentaires de `export_presets.cfg` en `;`** : une ligne `#` n'y est pas
   un commentaire, elle avale la clé qui la suit (le `head_include` disparaissait
   de l'export sans erreur).
+
+### Classes de personnage
+
+Absentes de la v1. Rangée « Classe de personnage » du menu, sous les éléments.
+Les règles sont dans `Data.HERO_CLASSES`.
+
+- **Achat** : l'Archer coûte **250 or**, le Gladiateur **370 or**, payés une
+  fois pour toutes (`Save.buy_class`, `Save.owned_classes`, sauvegardé). Le
+  bouton d'une classe verrouillée affiche son prix ; un clic l'achète et la
+  choisit si l'or suffit, sinon la ligne sous la rangée dit combien il manque.
+- **Choix** : clic sur une classe débloquée, ou touche C, qui ne parcourt que
+  les classes débloquées (une touche n'achète jamais rien). Sauvegardé
+  (`Save.hero_class`, défaut `survivant`, ramené au Survivant si la classe
+  sauvegardée n'est pas possédée).
+- Le mode smoke débloque toutes les classes dès qu'on passe `--class=X`.
+
+| Classe | Effet |
+| --- | --- |
+| Survivant des enfers | gratuit : le héros de la v1, épée au corps à corps |
+| Archer infernal | **plus de corps à corps** : chaque coup (clic, Espace, toucher) tire une flèche (`Arrow`, `World._shoot_arrow`) dans la direction du héros, à la cadence de l'épée. Elle touche le premier ennemi sur sa route (`_update_arrows`), à **70 % des dégâts de l'épée équipée** (`ARROW_DMG_MULT`), et se perd après 420 px. L'arc (`player/bow`) remplace l'épée dans le calque `sword` et se corrompt comme elle ; la flèche prend la couleur de l'estoc |
+| Gladiateur des enfers | **bouclier** (`player/shield`, calque `shield`) : 25 % de dégâts subis en moins (`GLADIATOR_GUARD`), appliqués dans `World.hit_player` après l'armure. Pas de contrepartie |
+
+- Les flèches passent par `World.damage_enemy` : envol du Sbire de l'ombre,
+  « Invulnérable » du Conclave et mort des boss s'appliquent comme à l'épée.
+- La forge reste la même pour tous : l'épée achetée fixe aussi les dégâts des
+  flèches, et les PV des monstres suivent toujours son niveau.
+- Pour tenir dans les 600 px de haut avec cette rangée, le menu a été resserré
+  (marges, hauteur des boutons, titre).
 
 ### Mode Chaos
 
@@ -431,6 +467,8 @@ fente de l'attaque, flash, dissolution, particules, halos). Fichiers renommés
 | Attaques spéciales (visuel) | `fx/fire_sword`, `fx/sword`, `shield`, `staff`, `blood_puddle`, `tree_0`, `tree_1` | `gui/spells/fire/fire_brand`, `item/weapon/short_sword_2_new`, `item/armor/shields/large_shield_2_new`, `item/staff/staff_3`, `misc/blood/blood_puddle_red`, `dungeon/trees/tree_1_red`, `tree_2_red` |
 | Âmes, Œil corrompu | `monsters/lost_soul`, `fx/corrupted_eye` | `monster/undead/lost_soul`, `monster/aberration/unseen_horror_new` (œil de la Créature découpé, chair violette retirée, agrandi ×2) |
 | Icônes des âmes et de la rage | `attacks/souls`, `enrage` | `gui/spells/necromancy/haunt_new`, `gui/spells/transmutation/alter_self` |
+| Arc, bouclier du héros | `player/bow`, `player/shield` | `player/hand_right/bow`, `player/hand_left/lshield_gold` |
+| Classes (menu) | `ui/class_survivant`, `class_archer`, `class_gladiateur` | `gui/spells/components/sword` (copie de `attacks/melee`), `item/weapon/ranged/bow_1`, `item/armor/shields/large_shield_2_new` (copie de `attacks/shield_bash`) |
 | Difficultés (menu) | `ui/difficulty_facile`, `_intermediaire`, `_difficile` | `monster/animals/rat`, `monster/orc`, `monster/ogre` |
 
 Les trois icônes de difficulté suivent la même convention que les éléments, mais

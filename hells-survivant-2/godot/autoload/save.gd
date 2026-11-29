@@ -15,6 +15,10 @@ var eyes := 0
 var sword_corrupt := false
 var armor_corrupt := false
 var muted := false
+## Classe de personnage choisie au menu (clé de `Data.HERO_CLASSES`).
+var hero_class := "survivant"
+## Classes débloquées (achetées une fois pour toutes au menu).
+var owned_classes: Array[String] = ["survivant"]
 
 func _ready() -> void:
 	var cfg := ConfigFile.new()
@@ -27,6 +31,11 @@ func _ready() -> void:
 	sword_corrupt = bool(cfg.get_value("save", "sword_corrupt", false))
 	armor_corrupt = bool(cfg.get_value("save", "armor_corrupt", false))
 	muted = bool(cfg.get_value("save", "muted", false))
+	for id: Variant in cfg.get_value("save", "owned_classes", []):
+		if Data.HERO_CLASSES.has(String(id)) and not owned_classes.has(String(id)):
+			owned_classes.append(String(id))
+	var c := String(cfg.get_value("save", "hero_class", "survivant"))
+	hero_class = c if owned_classes.has(c) else "survivant"
 
 func write() -> void:
 	if Game.smoke_test:
@@ -39,6 +48,8 @@ func write() -> void:
 	cfg.set_value("save", "sword_corrupt", sword_corrupt)
 	cfg.set_value("save", "armor_corrupt", armor_corrupt)
 	cfg.set_value("save", "muted", muted)
+	cfg.set_value("save", "hero_class", hero_class)
+	cfg.set_value("save", "owned_classes", owned_classes)
 	cfg.save(PATH)
 
 func sword() -> Dictionary:
@@ -56,3 +67,23 @@ func item_name(item: Dictionary, is_sword: bool) -> String:
 ## Vitesse de marche du héros : +25 % avec l'armure corrompue.
 func speed_mult() -> float:
 	return Data.CORRUPT_SPEED if armor_corrupt else 1.0
+
+func owns_class(id: String) -> bool:
+	return owned_classes.has(id)
+
+## Débloque et choisit la classe si l'or suffit. Faux sinon, sans rien changer.
+func buy_class(id: String) -> bool:
+	var cost: int = Data.HERO_CLASSES[id]["cost"]
+	if owns_class(id) or gold < cost:
+		return false
+	gold -= cost
+	owned_classes.append(id)
+	hero_class = id
+	write()
+	return true
+
+func is_archer() -> bool:
+	return hero_class == "archer"
+
+func is_gladiator() -> bool:
+	return hero_class == "gladiateur"
