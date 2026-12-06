@@ -36,6 +36,8 @@ node tools/capture.js mecha-survivant/index.html tools/shots/ultime.png \
 
 `scenarios/titan-ultimate.js` sert de modèle : il passe par le bouton de test de l'écran d'accueil, mitraille le boss jusqu'à sa charge finale, puis capture le vol de la boule de feu image par image.
 
+`scenarios/siege-tirs.js` joue quelques tirs du Siège (`SIEGE_LEVEL=1` à `3`, `0` pour le bac à sable) et affiche, pour chacun, le texte d'explication que lit le joueur.
+
 ## Note
 
 `shots/` et `node_modules/` ne sont pas versionnés.
