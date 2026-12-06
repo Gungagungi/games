@@ -7,6 +7,7 @@ Collection de petits jeux navigateur — un dossier par jeu. Tous sont en HTML/C
 | Jeu | Lancer | Description |
 | --- | --- | --- |
 | **Pong** | [`pong/index.html`](pong/index.html) | Le classique, en solo contre l'ordinateur ou à deux en local. |
+| **Le Siège** | [`siege-trebuchet/index.html`](siege-trebuchet/index.html) | Simulateur de trébuchet pour enfants (9 ans et plus) : contrepoids, bras, angle et projectile à régler pour faire tomber les drapeaux de trois châteaux. Après chaque tir, une explication relie le réglage changé au résultat. Bac à sable avec distance, vent et gravité (Terre, Mars, Lune). Étoiles conservées en `localStorage`. |
 | **Mecha Survivant** | [`mecha-survivant/index.html`](mecha-survivant/index.html) | Survie/roguelite en Canvas 2D : vagues d'ennemis (morts-vivants, créatures de l'ombre, mobs de feu), un pouvoir à choisir entre chaque vague, un boss toutes les 5 vagues. |
 | **Mecha Survivant 2** | [en ligne](https://jeux.lambertdeharosanchez.com/mecha-survivant-2/) | Les mêmes mécaniques, refondues sous Godot 4 : rendu pixel art et bande-son en fichiers. Ne s'ouvre pas en `file://` — voir [`mecha-survivant-2/`](mecha-survivant-2/). |
 | **Mecha Survivant 3** | [en ligne](https://jeux.lambertdeharosanchez.com/mecha-survivant-3/) | Le jeu de la v2 (même code de départ), avec le mech et les monstres redessinés d'après le pack libre Dungeon Crawl Stone Soup et davantage de retours d'impact. Même outillage Godot que la v2 — voir [`mecha-survivant-3/`](mecha-survivant-3/). |

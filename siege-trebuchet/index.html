@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Le Siège — simulateur de trébuchet</title>
+  <meta name="description" content="Règle ton trébuchet (contrepoids, bras, angle, projectile) et fais tomber les drapeaux du château.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Écran d'accueil : choix du château -->
+<section id="menu" class="screen">
+  <h1>Le Siège</h1>
+  <p class="tagline">Règle ton trébuchet, observe ce qui change, et fais tomber les drapeaux du château !</p>
+  <div id="levelList" class="level-list"></div>
+  <a class="back-link" href="../">← Tous les jeux</a>
+</section>
+
+<!-- Écran de jeu -->
+<section id="game" class="screen hidden">
+  <header class="hud">
+    <button id="backBtn" class="small-btn" type="button">← Châteaux</button>
+    <div id="levelName" class="level-name"></div>
+    <div class="hud-stats">
+      <span id="flagsLeft"></span>
+      <span id="shotCount"></span>
+    </div>
+  </header>
+
+  <div class="stage">
+    <canvas id="gameCanvas" width="960" height="540"></canvas>
+
+    <!-- Fenêtre de victoire, posée sur le canvas -->
+    <div id="winBox" class="win-box hidden">
+      <div class="win-title">Château pris !</div>
+      <div id="winStars" class="win-stars"></div>
+      <div id="winText" class="win-text"></div>
+      <div class="win-actions">
+        <button id="retryBtn" class="small-btn" type="button">Recommencer</button>
+        <button id="nextBtn" class="big-btn" type="button">Château suivant →</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="controls">
+      <label class="ctrl">
+        <span class="ctrl-name">Contrepoids</span>
+        <input id="weight" type="range" min="1" max="10" step="1" value="5">
+        <span id="weightVal" class="ctrl-val"></span>
+      </label>
+      <label class="ctrl">
+        <span class="ctrl-name">Longueur du bras</span>
+        <input id="arm" type="range" min="4" max="12" step="0.5" value="8">
+        <span id="armVal" class="ctrl-val"></span>
+      </label>
+      <label class="ctrl">
+        <span class="ctrl-name">Angle de lâcher</span>
+        <input id="angle" type="range" min="10" max="80" step="1" value="45">
+        <span id="angleVal" class="ctrl-val"></span>
+      </label>
+      <div class="ctrl">
+        <span class="ctrl-name">Projectile</span>
+        <div id="ammoList" class="ammo-list"></div>
+      </div>
+
+      <!-- Réglages réservés au bac à sable -->
+      <div id="sandboxCtrls" class="sandbox-ctrls hidden">
+        <label class="ctrl">
+          <span class="ctrl-name">Distance du château</span>
+          <input id="distance" type="range" min="30" max="140" step="5" value="80">
+          <span id="distanceVal" class="ctrl-val"></span>
+        </label>
+        <label class="ctrl">
+          <span class="ctrl-name">Vent</span>
+          <input id="wind" type="range" min="-5" max="5" step="0.5" value="0">
+          <span id="windVal" class="ctrl-val"></span>
+        </label>
+        <div class="ctrl">
+          <span class="ctrl-name">Où es-tu ?</span>
+          <div id="worldList" class="ammo-list"></div>
+        </div>
+        <div class="ctrl ctrl-row">
+          <label class="check"><input id="preview" type="checkbox"> Montrer la trajectoire prévue</label>
+          <button id="rebuildBtn" class="small-btn" type="button">Reconstruire le château</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="side">
+      <button id="fireBtn" class="big-btn fire-btn" type="button">TIRER !</button>
+      <div id="lastShot" class="last-shot">Pas encore de tir.</div>
+      <div class="tip">
+        <div class="tip-title">Pourquoi ?</div>
+        <div id="tipText" class="tip-text"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script src="game.js"></script>
+</body>
+</html>
