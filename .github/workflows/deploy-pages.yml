@@ -88,6 +88,13 @@ jobs:
           mv hells-survivant-2/export/* hells-survivant-2/
           rmdir hells-survivant-2/export
 
+      - name: Exporter Hell's Survivant 2 · Citadelle
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          hells-survivant-2_codex/scripts/build.sh
+          mv hells-survivant-2_codex/export/* hells-survivant-2_codex/
+          rmdir hells-survivant-2_codex/export
+
       - name: Empaqueter le site
         uses: actions/upload-pages-artifact@v5
         with:
