@@ -70,6 +70,8 @@ var ground_layer: Node2D
 var fx_layer: Node2D
 var _camera: Camera2D
 var _acc := 0.0
+const Rift = preload("res://scenes/nightmare_rift.gd")
+var _rift: Rift
 var _shake := 0.0
 var _floor_tex: Array[Texture2D] = []
 var _lava_tex: Array[Texture2D] = []
@@ -211,6 +213,9 @@ func wave_boss_name() -> String:
 	return Data.BOSS_NAMES[Game.element]
 
 func clear_run() -> void:
+	if _rift != null:
+		_rift.queue_free()
+		_rift = null
 	for e in enemies:
 		e.queue_free()
 	enemies.clear()
@@ -272,6 +277,13 @@ func start_run(start_wave := 1) -> void:
 	Audio.play_music("combat")
 
 func _tick() -> void:
+	if _rift != null:
+		_rift.tick(self)
+		if _rift.age >= Rift.DURATION:
+			_rift.boss.z_index = 0
+			_rift.queue_free()
+			_rift = null
+		return
 	_update_player()
 	if finale != null:
 		_tick_finale()
@@ -281,6 +293,8 @@ func _tick() -> void:
 		# Pendant la mort de la Créature et jusqu'au ramassage de l'Œil, pas
 		# de vague suivante : la partie est gagnée.
 		_update_waves()
+		if _rift != null:
+			return
 	# Pendant l'annonce du Conclave, les boss restent figés en anneau.
 	if rush_intro == 0:
 		# Conclave : le boss dont l'infobulle s'affiche ne bouge plus, sinon il
@@ -355,6 +369,8 @@ func attack_toward(target: Vector2) -> void:
 	do_attack()
 
 func do_attack() -> void:
+	if _rift != null:
+		return
 	if Game.state != "playing" or player.attack_cooldown > 0 or player.attack_timer > 0 or player.stun_timer > 0:
 		return
 	var sword := Save.sword()
@@ -497,7 +513,18 @@ func _start_wave() -> void:
 	var is_final := Data.is_final_boss_wave(Game.element, Game.wave)
 	var boss_element := Game.element if is_final else _next_boss_element()
 	if boss_element != "":
-		_spawn_enemy(boss_element, true, is_final)
+		var boss := _spawn_enemy(boss_element, true, is_final)
+		if is_final and Nightmare.handles(boss):
+			player.moving = false
+			_rift = Rift.new()
+			_rift.boss = boss
+			_rift.position = Vector2(680 if player.position.x < 450 else 220, 205)
+			_rift.z_index = 1
+			_rift.material = Fx.unshaded()
+			add_child(_rift)
+			boss.z_index = 2
+			boss.hide()
+			_rift.tick(self)
 		if Game.smoke_test:
 			print("[smoke] vague %d : %s" % [Game.wave, wave_boss_name()])
 		enemies_to_spawn = 0
