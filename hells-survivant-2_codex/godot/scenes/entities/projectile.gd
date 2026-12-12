@@ -6,6 +6,7 @@ extends Node2D
 var velocity := Vector2.ZERO
 var dmg := 1.0
 var radius := 6.0
+var leaf := false
 var brick := false
 var sword := false
 ## Tiré par un boss : l'épée corrompue n'en esquive pas (`World.dodges`).
@@ -17,7 +18,10 @@ var _sprite: Sprite2D
 func _ready() -> void:
 	_sprite = Sprite2D.new()
 	var tint := Color(1, 0.3, 0.1, 0.7) if brick else Color(0.7, 0.35, 1, 0.8)
-	if sword:
+	if leaf:
+		tint = Color("98ee46")
+		material = Fx.unshaded()
+	elif sword:
 		tint = Color(0.85, 0.85, 0.95, 0.6)
 		_sprite.texture = load("res://assets/sprites/fx/sword.png")
 		_sprite.material = Fx.unshaded()
@@ -34,8 +38,16 @@ func _ready() -> void:
 	add_child(Fx.trail(tint))
 	add_child(_sprite)
 
+func _draw() -> void:
+	if leaf:
+		draw_colored_polygon(PackedVector2Array([Vector2(-8, 0), Vector2(-4, -5),
+			Vector2(3, -5), Vector2(11, 0), Vector2(3, 5), Vector2(-4, 5)]), Color("65c735"))
+		draw_line(Vector2(-11, 0), Vector2(8, 0), Color("edff99"), 2)
+
 func _process(_delta: float) -> void:
-	if sword:
+	if leaf:
+		rotation = velocity.angle()
+	elif sword:
 		# La lame du sprite pointe en haut à droite (−45°).
 		_sprite.rotation = velocity.angle() + PI / 4.0
 	else:

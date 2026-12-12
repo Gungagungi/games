@@ -76,6 +76,10 @@ var sp_points: Array[Vector2] = []
 var puddles: Array[Vector3] = []
 ## Brouillard du Chevalier de cendres : frames restantes. Il est invisible tant
 ## qu'il dure (à peine visible dans le Conclave, où on l'observe).
+var ash_timer := 0
+var flight_timer := 0
+var flight_delay := 60
+var landing := Vector2.ZERO
 var fog_timer := 0
 ## Sbire de l'ombre : frames avant de pouvoir de nouveau esquiver un coup en
 ## s'envolant (`BossMoves.evades`).
@@ -266,7 +270,11 @@ func _draw() -> void:
 	if _dying > 0.0 or is_boss:
 		return
 	var w := radius * 2.2
-	var y := -top() - 8.0
+	if flight_timer > 0 and flight_timer <= 42:
+		draw_circle(landing - position, 42, Color(1, 0.18, 0, 0.18))
+		draw_arc(landing - position, 42, 0, TAU, 40, Color("ffad47"), 2)
+		draw_arc(landing - position, flight_timer, 0, TAU, 40, Color("ff4822"), 2)
+	var y := -top() - 8.0 - nm_height
 	draw_rect(Rect2(-w / 2.0 - 1.0, y - 1.0, w + 2.0, 6.0), Color(0, 0, 0, 0.8))
 	draw_rect(Rect2(-w / 2.0, y, w * clampf(hp / max_hp, 0.0, 1.0), 4.0), glow)
 

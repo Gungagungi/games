@@ -244,6 +244,7 @@ func reset_player() -> void:
 	player.hp = player.max_hp
 	player.position = Data.ARENA / 2.0
 	player.burn_timer = 0
+	player.bleed_timer = 0
 	player.knock_timer = 0
 	player.stun_timer = 0
 	player.held_by = null
@@ -357,6 +358,10 @@ func _update_player() -> void:
 		player.attack_timer -= 1
 	if player.attack_cooldown > 0:
 		player.attack_cooldown -= 1
+	if player.bleed_timer > 0:
+		player.bleed_timer -= 1
+		if player.bleed_timer % 30 == 0:
+			hit_player(2.0)
 	if player.burn_timer > 0:
 		player.burn_timer -= 1
 		if player.burn_timer % 20 == 0:
@@ -389,7 +394,7 @@ func do_attack() -> void:
 		var d := e.position - player.position
 		if d.length() > sword_range + e.radius:
 			continue
-		if absf(angle_difference(d.angle(), facing_angle)) < PI / 2.2:
+		if d.is_zero_approx() or absf(angle_difference(d.angle(), facing_angle)) < PI / 2.2:
 			damage_enemy(e, sword_dmg)
 
 ## Archer infernal : une flèche dans la direction du héros, à la place du coup
@@ -636,12 +641,13 @@ func make_enemy(element: String, is_boss: bool, is_final: bool) -> Enemy:
 	return e
 
 ## Tir d'un monstre : brique, trait d'ombre ou épée.
-func shoot(from: Vector2, velocity: Vector2, dmg: float, radius: float, brick := false, sword := false, from_boss := true) -> void:
+func shoot(from: Vector2, velocity: Vector2, dmg: float, radius: float, brick := false, sword := false, from_boss := true, leaf := false) -> void:
 	var p := Projectile.new()
 	p.position = from
 	p.velocity = velocity
 	p.dmg = dmg
 	p.radius = radius
+	p.leaf = leaf
 	p.brick = brick
 	p.sword = sword
 	p.from_boss = from_boss
@@ -654,7 +660,7 @@ func damage_enemy(e: Enemy, amount: float) -> void:
 		return
 	# Le Sbire de l'ombre esquive en s'envolant (Conclave compris, pour qu'on
 	# l'y voie faire), et ne se touche pas en vol.
-	if BossMoves.evades(self, e):
+	if e.flight_timer > 0 or BossMoves.evades(self, e):
 		return
 	# Conclave : on y observe les boss, on ne les combat pas ; les
 	# mini-créatures de la Créature cauchemardesque non plus.
@@ -718,6 +724,7 @@ func _start_finale(e: Enemy) -> void:
 	e.charge_telegraph = 0
 	# Une brûlure en cours ne doit pas tuer le héros après sa victoire.
 	player.burn_timer = 0
+	player.bleed_timer = 0
 	Audio.stop_music()
 	if Game.smoke_test:
 		print("[smoke] la Créature meurt : laser vers le ciel, puis l'Œil corrompu")
@@ -820,7 +827,15 @@ func _tick_enemies() -> void:
 		if BossMoves.handles(e) and BossMoves.try_start(self, e, dist):
 			continue
 
-		if ranged:
+		if e.ash_timer > 0:
+			e.ash_timer -= 1
+			e.visible = e.ash_timer == 0
+		if not e.is_boss and e.element == "violence" and _fly(e, dist):
+			if Game.state != "playing":
+				return
+			continue
+		var leaf := not e.is_boss and e.element == "terre"
+		if ranged or leaf:
 			const PREFERRED := 230.0
 			# Conclave : le tireur réveillé reste à sa place, sinon son recul le
 			# sortirait aussitôt du rayon où on l'observe.
@@ -837,7 +852,7 @@ func _tick_enemies() -> void:
 				e.shoot_cooldown -= 1
 			elif dist < 420.0:
 				var radius := (13.0 if bricks else 10.0) if e.is_boss else (9.0 if bricks else 6.0)
-				shoot(e.position, to / dist * (3.2 if bricks else 4.5), e.dmg, radius, bricks, false, _is_bulky(e))
+				shoot(e.position, to / dist * (3.2 if bricks else 4.5), e.dmg, radius, bricks, false, _is_bulky(e), leaf)
 				e.shoot_cooldown = roundi((55 if e.is_boss else 90) * shoot_mult)
 				if bricks:
 					Audio.sfx("throw", 0.8)
@@ -852,12 +867,43 @@ func _tick_enemies() -> void:
 				hit_player(e.dmg)
 				if lifesteal > 0.0:
 					e.hp = minf(e.max_hp, e.hp + e.dmg * lifesteal)
+				if not e.is_boss and e.element == "cendres":
+					e.ash_timer = 90
+					e.attack_cooldown = 120
+					e.hide()
+					Fx.float_text(fx_layer, player.position, "Aveuglement", Color("ccd1da"))
+				if not e.is_boss and e.element == "sang":
+					# Prolonger sans repousser le prochain dégât.
+					player.bleed_timer = 150 + (player.bleed_timer + 29) % 30 + 1
 				if burn:
 					player.burn_timer = 120
 		if e.attack_cooldown > 0:
 			e.attack_cooldown -= 1
 		if Game.state != "playing":
 			return
+
+func _fly(e: Enemy, dist: float) -> bool:
+	if e.flight_timer == 0:
+		if e.flight_delay > 0:
+			e.flight_delay -= 1
+			return false
+		if dist > 265 or not Rect2(Vector2.ZERO, Data.ARENA).has_point(e.position):
+			return false
+		e.flight_timer = 120
+	e.flight_timer -= 1
+	var left := e.flight_timer
+	if left >= 42:
+		e.landing = player.position
+		e.position = e.position.move_toward(e.landing, 2.6)
+	else:
+		e.position = e.position.lerp(e.landing, 1.0 / (left + 1))
+	e.nm_height = minf(85.0, maxf(0, e.position.y - 28)) * smoothstep(120, 98, left) * smoothstep(0, 18, left)
+	if left == 0:
+		e.flight_delay = 240
+		e.attack_cooldown = 55
+		if harms_player() and player.position.distance_to(e.landing) <= 42 and not dodges(false):
+			hit_player(e.dmg)
+	return true
 
 func _update_projectiles() -> void:
 	for i in range(projectiles.size() - 1, -1, -1):
@@ -871,7 +917,7 @@ func _update_projectiles() -> void:
 			continue
 		if p.position.distance_to(player.position) < p.radius + player.radius:
 			projectiles.remove_at(i)
-			var spark := Color(0.9, 0.9, 1.0) if p.sword else (Color(1, 0.3, 0.1) if p.brick else Color(0.7, 0.35, 1))
+			var spark := Color("98ee46") if p.leaf else Color(0.9, 0.9, 1.0) if p.sword else (Color(1, 0.3, 0.1) if p.brick else Color(0.7, 0.35, 1))
 			Fx.sparks(fx_layer, p.position, spark)
 			p.queue_free()
 			if not dodges(p.from_boss):

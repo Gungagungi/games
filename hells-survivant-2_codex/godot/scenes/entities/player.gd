@@ -27,6 +27,7 @@ var hp := 50.0
 var max_hp := 50.0
 var attack_timer := 0
 var attack_cooldown := 0
+var bleed_timer := 0
 var burn_timer := 0
 var moving := false
 ## Projection en cours (`World.knock_player`) : trajet et frames restantes.
@@ -252,6 +253,11 @@ func _draw() -> void:
 	draw_set_transform(Vector2(0, 13.0 * SCALE), 0.0, Vector2(1.0, 0.35))
 	draw_circle(Vector2.ZERO, 11.0 * SCALE, Color(0, 0, 0, 0.45))
 	draw_set_transform(Vector2.ZERO)
+	if bleed_timer > 0 and _dead == 0.0:
+		for i in 3:
+			var drop := Vector2(18 + i * 5, -12 + (bleed_timer * -1 + i * 10 + 180) % 30)
+			draw_line(drop - Vector2(0, 5), drop, Color("ff2546"), 3)
+			draw_circle(drop, 2.5, Color("bd082b"))
 	if stun_timer > 0 and _dead == 0.0:
 		# Étoiles qui tournent au-dessus de la tête.
 		for i in 3:
