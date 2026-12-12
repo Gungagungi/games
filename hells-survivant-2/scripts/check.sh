@@ -47,7 +47,8 @@ run --element=sang --wave=1 --class=archer
 run --element=feu --wave=5 --class=archer
 run --element=violence --wave=10 --class=gladiateur
 # Les 9 boss ensemble, Créature comprise, visités un par un ; échoue si deux
-# boss se superposent, si un boss perd des PV ou bouge pendant son infobulle.
+# boss se superposent, si un boss perd des PV ou bouge pendant son infobulle,
+# ou si les mini-créatures de la Créature dépassent 3 ou perdent des PV.
 run --boss-rush --duration=60
 
 if [ "$fail" -ne 0 ]; then
