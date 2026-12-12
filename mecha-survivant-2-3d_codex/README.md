@@ -1,6 +1,10 @@
 # Mecha Survivant 2 · 3D — Éclipse
 
-![Le Titan de la Mort dans le village au crépuscule](apercus/village.png)
+![Le Destructeur sur la place centrale](apercus/destructeur.png)
+
+La ville passe de la nuit au plein jour en cinq minutes puis revient à la nuit en cinq minutes.
+
+![La ville de jour](apercus/jour.png)
 
 ## Jouer
 
@@ -24,3 +28,17 @@ Le ciel et les montagnes sont calculés dans `godot/world/eclipse.gdshader`. La 
 Les scénarios de vérification se lancent avec `./scripts/check.sh`.
 
 ![Menu avec le skin Éclaireur](apercus/menu.png)
+
+## Piloter dans Éclipse
+
+Au lancement, choisissez la vue extérieure ou le cockpit panoramique. Les deux conservent le même champ de vision. Dans le cockpit, **C** libère ou reprend le pointeur. Le bouton noir fait exploser le mécha et met fin à la partie. Les autres boutons sont décoratifs. Sur écran tactile, touchez directement le bouton noir pour l’activer.
+
+![Cockpit dans Chromium](apercus/cockpit.png)
+
+Chaque partie commence avec des bâtiments intacts. Seules la charge du Chevalier Géant et la ruée du Destructeur ouvrent des brèches. L’enceinte extérieure délimite la carte.
+
+Lorsque le Destructeur perd sa dernière barre, suivez la flèche et la distance jusqu’au rayon doré. La fin se déclenche automatiquement. Le Cristal reste accessible depuis le menu après la victoire.
+
+La réplique de victoire est générée localement avec [Piper et le modèle français Siwis medium](https://huggingface.co/rhasspy/piper-voices/blob/main/fr/fr_FR/siwis/medium/MODEL_CARD), à partir du [corpus SIWIS](https://datashare.is.ed.ac.uk/handle/10283/2353) sous [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Le jeu lit directement le fichier WAV inclus.
+
+Sous Linux, `./scripts/check-eclipse.sh` vérifie les commandes, les collisions, les deux charges, les deux fins et la sauvegarde dans un dossier temporaire.

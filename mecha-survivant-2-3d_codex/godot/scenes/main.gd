@@ -87,6 +87,12 @@ var _start_wave := 1
 var _gallery := false
 const DestroyerIntro := preload("res://fx/destroyer_intro.gd")
 var _intro: DestroyerIntro
+var escape_ray: Node3D
+var finale: Node3D
+var _panel_cursor := false
+var _switch_finger := -1
+var _choosing := ""
+const Cockpit = preload("res://ui/cockpit.gd")
 var _overlay: Control
 var _center: CenterContainer
 var _shade := ShaderMaterial.new()
@@ -214,7 +220,47 @@ func _setup_input() -> void:
 			ev.physical_keycode = key
 			InputMap.action_add_event(action, ev)
 
+func _panel_input(event: InputEvent) -> bool:
+	if not camera.cockpit or state != State.PLAYING or not GameState.running:
+		return false
+	var center := Cockpit.switch_at(get_viewport().get_visible_rect().size)
+	if event is InputEventKey and event.physical_keycode == KEY_C and event.pressed and not event.echo:
+		_panel_cursor = not _panel_cursor
+		_firing = false
+		_switch_finger = -1
+		if _panel_cursor:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		else:
+			_capture_mouse()
+		return true
+	if event is InputEventScreenDrag and event.index == _switch_finger:
+		if event.position.distance_to(center)>24:
+			_switch_finger = -1
+		return true
+	if event is InputEventScreenTouch:
+		if event.pressed and event.position.distance_to(center)<=24:
+			_switch_finger = event.index
+			return true
+		if not event.pressed and event.index == _switch_finger:
+			_switch_finger = -1
+			if event.position.distance_to(center)<=24:
+				mech.die()
+			return true
+	if event is InputEventMouseMotion and _switch_finger==10000 and event.position.distance_to(center)>24:
+		_switch_finger = -1
+	if _panel_cursor and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_switch_finger = 10000 if event.position.distance_to(center)<=24 else -1
+		else:
+			if _switch_finger==10000 and event.position.distance_to(center)<=24:
+				mech.die()
+			_switch_finger = -1
+		return true
+	return _panel_cursor and event is InputEventMouse
+
 func _unhandled_input(event: InputEvent) -> void:
+	if finale != null or _panel_input(event):
+		return
 	if _intro != null and state == State.PLAYING:
 		if event is InputEventKey and event.pressed and not event.echo:
 			if event.physical_keycode == KEY_P:
@@ -236,7 +282,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed:
 		GameState.touch_mode = false
 		if state == State.TITLE and not garage.visible and event.keycode in [KEY_ENTER, KEY_KP_ENTER]:
-			_start_game("waves")
+			_choose_view("waves")
 			return
 		# P : retour au menu principal depuis la partie, la pause ou l'écran
 		# de pouvoirs (touche physique, comme ZQSD). Une réplique ouverte
@@ -341,6 +387,8 @@ func wave_button_center() -> Vector2:
 	return Vector2(vp.x - 200, vp.y - 80)
 
 func _capture_mouse() -> void:
+	_panel_cursor = false
+	_switch_finger = -1
 	if GameState.touch_mode or GameState.autopilot:
 		return
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -361,8 +409,15 @@ func _read_move() -> Vector3:
 # --- Boucle ----------------------------------------------------------------
 
 func _process(delta: float) -> void:
+	if state != State.PAUSED:
+		_clock = fmod(_clock + delta, CYCLE)
+		_daylight(_clock)
 	delta = minf(delta, 0.1 * Engine.time_scale)
 	hurt_vignette = maxf(hurt_vignette - delta * 2.0, 0.0)
+	if finale != null:
+		if finale.advance(delta):
+			EventBus.golden_gem_collected.emit()
+		return
 	_banner_t = maxf(_banner_t - delta, 0.0)
 	_banner.modulate.a = clampf(_banner_t, 0.0, 1.0)
 	if _intro != null:
@@ -388,7 +443,7 @@ func _process(delta: float) -> void:
 		return
 	_time += delta
 	_capture_grace = maxf(_capture_grace - delta, 0.0)
-	if not GameState.touch_mode and not GameState.autopilot and _capture_grace <= 0.0 \
+	if not _panel_cursor and not GameState.touch_mode and not GameState.autopilot and _capture_grace <= 0.0 \
 			and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		_pause()   # Échap a rendu le pointeur au navigateur
 		return
@@ -405,6 +460,11 @@ func _process(delta: float) -> void:
 		Vector2(motion.x, motion.z), Mech.RADIUS)
 	mech.position = Vector3(moved.x, 0.0, moved.y)
 
+	if escape_ray != null:
+		var target := escape_ray.position
+		if mech.position.distance_to(target)<2.35:
+			_finish_sequence()
+			return
 	camera.follow(delta)
 	camera.update_aim(enemies)
 	var want_fire := _firing
@@ -510,6 +570,12 @@ func _shockwave() -> void:
 ## distances du village). Renvoie la cible sur laquelle tirer, ou null.
 func _autopilot(delta: float, enemies: Array) -> Enemy:
 	var me := Vector2(mech.position.x, mech.position.z)
+	if escape_ray != null:
+		var dest := Vector2(escape_ray.position.x,escape_ray.position.z)
+		var dir := village.seek_dir(me,dest)
+		mech.move_dir = Vector3(dir.x,0,dir.y)
+		camera.yaw = lerp_angle(camera.yaw,atan2(-dir.x,-dir.y),minf(1,delta*8))
+		return null
 	var eye := mech.center() + Vector3(0, 0.6, 0)
 	var target: Enemy = null
 	var td := INF
@@ -602,7 +668,25 @@ func counts_points() -> bool:
 ## "destroyer" / "destroyer_final" (le niveau spécial, raccourci PHASE 5) ou
 ## "crystal" (l'entraînement). Les modes hors vagues partent avec les
 ## pouvoirs et le tier d'une partie menée jusqu'à la vague finale.
+func _choose_view(mode: String) -> void:
+	if _choosing != "":
+		_launch(_choosing,false)
+		return
+	_choosing = mode
+	_title.text = "À BORD"
+	_subtitle.text = "Choisis ta vue"
+	_body.text = "Cockpit panoramique • C pour libérer ou reprendre le curseur.\nLe bouton noir détruit immédiatement le mécha."
+	_set_menu([["EXTÉRIEURE",_launch.bind(mode,false)],["COCKPIT",_launch.bind(mode,true)],
+		"|",["RETOUR",_back_to_title]])
+
+func _launch(mode: String, inside: bool) -> void:
+	_choosing = ""
+	camera.cockpit = inside
+	_start_game(mode)
+
 func _start_game(mode := "waves") -> void:
+	_panel_cursor = false
+	_switch_finger = -1
 	_overlay.material = null
 	_center.anchor_right = 1.0
 	_title.custom_minimum_size.x = 900
@@ -639,6 +723,7 @@ func _start_game(mode := "waves") -> void:
 	GameState.special_level = mode != "waves"
 	GameState.crystal_training = mode == "crystal"
 	_overlay.visible = false
+	mech.visible = not camera.cockpit
 	_capture_mouse()
 	match mode:
 		"waves":
@@ -651,13 +736,17 @@ func _start_game(mode := "waves") -> void:
 		_:
 			GameState.wave = GameState.FINAL_WAVE
 			GameState.running = false
+			# L’avenue centrale est toujours dégagée. On garde les 18 m
+			# de séparation et le centre de la place revient au boss.
+			camera.yaw = 0.0
+			mech.position = village.start_position() + Vector3.BACK * WaveManager.BOSS_DISTANCE
+			camera.follow(0.0)
 			var boss := waves.start_destroyer(mode == "destroyer_final")
 			boss.cinematic = true
+			boss.escape_started.connect(_escape, CONNECT_ONE_SHOT)
 			_intro = DestroyerIntro.new()
 			boss.add_child(_intro)
 			boss.ready.connect(_intro.advance.bind(0.0, camera), CONNECT_ONE_SHOT)
-			village.hide()
-			mech.hide()
 			hud.hide()
 			_banner_t = 0
 
@@ -668,13 +757,19 @@ func _end_intro() -> void:
 	_intro.queue_free()
 	_intro = null
 	village.show()
-	mech.show()
+	mech.visible = not camera.cockpit
 	hud.show()
 	camera.follow(0.0)
 
 ## Vide le monde de tout ce qui n'est ni le village, ni le mech, ni les
 ## systèmes : ennemis, boss, projectiles, attaques, effets, objets.
 func _clear_transients() -> void:
+	if escape_ray != null:
+		escape_ray.queue_free()
+		escape_ray = null
+	if finale != null:
+		finale.queue_free()
+		finale = null
 	_end_intro()
 	for child in get_children():
 		if child is Enemy or child is Bullet or child is EnemyProjectile or child is ShockwaveRing \
@@ -748,22 +843,50 @@ func _victory() -> void:
 	_subtitle.text = "Les %d vagues sont tombées  ·  %d ennemis détruits  ·  +%d points" % [
 		GameState.FINAL_WAVE, kills, run_points]
 	_body.text = "Son patron, le Destructeur d'univers, t'attend dans le niveau spécial."
-	_set_menu([["AFFRONTER LE DESTRUCTEUR", _start_game.bind("destroyer")],
+	_set_menu([["AFFRONTER LE DESTRUCTEUR", _choose_view.bind("destroyer")],
 		["MENU PRINCIPAL", _back_to_title]])
 	_overlay.visible = true
 
-## La gemme dorée du Destructeur : le jeu est réussi, et le Cristal débloqué.
+func _escape() -> void:
+	escape_ray = Shapes.pivot(self,village.start_position())
+	# L'avenue traverse toute la ville. Choisir la moitié opposée au joueur.
+	escape_ray.position.x += 38.0 if mech.position.x <= escape_ray.position.x else -38.0
+	var gold := Shapes.glow_mat(Color("ffdd24"),2.4)
+	Shapes.cylinder(escape_ray,0.65,78,Vector3.UP*39,gold,16)
+	for i in 3:
+		var ring := Shapes.ring(escape_ray,0.93,gold,0.12+i*0.37)
+		ring.scale = Vector3(2.3-i*0.38,0.08,2.3-i*0.38)
+	_show_banner("FUIS VERS LE RAYON DORÉ !", 2.6)
+	AudioManager.sfx("titan_charge")
+	if GameState.smoke_test:
+		print("[smoke] fuite vers ",escape_ray.position)
+
+func _finish_sequence() -> void:
+	GameState.running = false
+	camera.cockpit = false
+	_firing = false
+	_release_stick()
+	hud.hide()
+	_banner.hide()
+	finale = preload("res://fx/finale.gd").new()
+	finale.position = escape_ray.position
+	finale.rotation.y = PI/2 if escape_ray.position.x < village.start_position().x else -PI/2
+	escape_ray.queue_free()
+	escape_ray = null
+	add_child(finale)
+	finale.begin(mech,waves.boss,camera)
+
+const VICTORY_LINE := "Tu as réussi, mais bientôt tu auras d’autres adversaires à combattre."
+
 func _on_golden_gem() -> void:
 	_end_run()
 	Progress.unlock_crystal()
-	if _smoke_success("gemme dorée ramassée — jeu réussi"):
-		return
-	_title.text = "JEU RÉUSSI"
-	_title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.25))
-	_subtitle.text = "Le Destructeur d'univers est tombé. La gemme dorée est à toi.  ·  +%d points" % run_points
-	_body.text = "Cristal débloqué : affronte-le depuis le menu principal, autant de fois que tu veux."
-	_set_menu([["MENU PRINCIPAL", _back_to_title]])
-	_overlay.visible = true
+	_banner.show()
+	_back_to_title()
+	_subtitle.text = "VICTOIRE  ·  Cristal débloqué"
+	_body.text = VICTORY_LINE
+	AudioManager.sfx("victoire",0,0)
+	_smoke_success("gemme dorée ramassée — jeu réussi")
 
 func _on_crystal_destroyed() -> void:
 	_end_run()
@@ -773,10 +896,14 @@ func _on_crystal_destroyed() -> void:
 	_title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.25))
 	_subtitle.text = "+%d points" % run_points
 	_body.text = "Recommence pour t'entraîner, ou quitte l'arène."
-	_set_menu([["RECOMBATTRE", _start_game.bind("crystal")], ["QUITTER L'ARÈNE", _back_to_title]])
+	_set_menu([["RECOMBATTRE", _choose_view.bind("crystal")], ["QUITTER L'ARÈNE", _back_to_title]])
 	_overlay.visible = true
 
 func _on_player_died() -> void:
+	camera.cockpit = false
+	_banner_t = 0.0
+	camera.follow(0)
+	Blast.spawn(self,mech.flat(),4.4,Color("ff892a"))
 	if _smoke_success("mech détruit à la vague %d" % GameState.wave):
 		return
 	_end_run()
@@ -787,12 +914,12 @@ func _on_player_died() -> void:
 	if GameState.crystal_training:
 		_subtitle.text = "Le cristal l'emporte. Bouge davantage entre ses rayons."
 		_body.text = "+%d points" % run_points
-		_set_menu([["RECOMBATTRE", _start_game.bind("crystal")], ["QUITTER L'ARÈNE", _back_to_title]])
+		_set_menu([["RECOMBATTRE", _choose_view.bind("crystal")], ["QUITTER L'ARÈNE", _back_to_title]])
 	else:
 		_subtitle.text = ("Le Destructeur d'univers l'emporte" if GameState.special_level \
 			else "Vague %d" % GameState.wave) + "  ·  %d ennemis détruits" % kills
 		_body.text = "+%d points  ·  total %d" % [run_points, Progress.points]
-		_set_menu([["REJOUER", _start_game.bind(_mode)], ["MENU PRINCIPAL", _back_to_title]])
+		_set_menu([["REJOUER", _choose_view.bind(_mode)], ["MENU PRINCIPAL", _back_to_title]])
 	_overlay.visible = true
 
 func _on_enemy_died(at: Vector3, col: Color, size: float) -> void:
@@ -825,7 +952,7 @@ func _on_float_text(at: Vector3, text: String, col: Color) -> void:
 func _resume_or_start() -> void:
 	match state:
 		State.TITLE:
-			_start_game("waves")
+			_choose_view("waves")
 		State.OVER:
 			_back_to_title()
 		State.PAUSED:
@@ -835,6 +962,10 @@ func _resume_or_start() -> void:
 			_capture_mouse()
 
 func _back_to_title() -> void:
+	_choosing = ""
+	camera.cockpit = false
+	_panel_cursor = false
+	hud.show()
 	upgrade_screen.visible = false
 	_clear_transients()
 	village.generate()
@@ -914,6 +1045,31 @@ func _show_gallery() -> void:
 ## Nuit sur le village : ciel crépusculaire, lune froide qui porte les ombres,
 ## brouillard qui avale le lointain. Les lanternes et braseros du village
 ## (`VillageBuilder`) font le reste.
+const CYCLE := 600.0
+var _clock := 0.0
+var _last_light := -1.0
+var _env: Environment
+var _sun: DirectionalLight3D
+var _rim: DirectionalLight3D
+
+func _daylight(seconds: float) -> void:
+	var day := 0.5 - 0.5*cos(TAU*seconds/CYCLE)
+	# Espacer les mises à jour du ciel et des reflets sur le web.
+	if absf(day-_last_light) < 0.002 and day != 0.0 and day != 1.0:
+		return
+	_last_light = day
+	RenderingServer.global_shader_parameter_set("city_day", day)
+	_env.sky.sky_material.set_shader_parameter("day",day)
+	_env.ambient_light_color = Color("849cec").lerp(Color("e5f4ff"),day)
+	_env.ambient_light_energy = lerpf(0.52,1.05,day)
+	_env.fog_light_color = Color("172047").lerp(Color("7eacce"),day)
+	_env.fog_density = lerpf(0.008,0.0025,day)
+	_sun.light_color = Color("96b4ff").lerp(Color("fff3db"),day)
+	_sun.light_energy = lerpf(0.85,1.65,day)
+	_sun.rotation_degrees.x = -28.0-34.0*day
+	_rim.light_energy = 0.68+sin(PI*day)*1.3
+	_rim.light_color = Color("ae79fb").lerp(Color("ffb977"),day)
+
 func _build_environment() -> void:
 	var env := Environment.new()
 	var sky_mat := ShaderMaterial.new()
@@ -950,6 +1106,10 @@ func _build_environment() -> void:
 	sunset.light_color = Color("ff9753")
 	sunset.light_energy = 1.8
 	add_child(sunset)
+	_env = env
+	_sun = moon
+	_rim = sunset
+	_daylight(0.0)
 
 # --- Interface ---------------------------------------------------------------
 
@@ -1069,11 +1229,11 @@ func _show_title() -> void:
 	_subtitle.text = "Skin : %s   ·   %d points   ·   %d / %d skins" % [
 		Skins.get_skin(Progress.skin)["name"], Progress.points,
 		Skins.unlocked_count(Progress.points), Skins.count()]
-	var items: Array = [_level_picker(), "|", ["JOUER", _start_game.bind("waves")], ["GARAGE", _open_garage], "|",
-		["LE DESTRUCTEUR D'UNIVERS", _start_game.bind("destroyer")],
-		["PHASE 5", _start_game.bind("destroyer_final")]]
+	var items: Array = [_level_picker(), "|", ["JOUER", _choose_view.bind("waves")], ["GARAGE", _open_garage], "|",
+		["LE DESTRUCTEUR D'UNIVERS", _choose_view.bind("destroyer")],
+		["PHASE 5", _choose_view.bind("destroyer_final")]]
 	if Progress.crystal_unlocked:
-		items.append_array(["|", ["ENTRAÎNEMENT : LE CRISTAL", _start_game.bind("crystal")]])
+		items.append_array(["|", ["ENTRAÎNEMENT : LE CRISTAL", _choose_view.bind("crystal")]])
 	_set_menu(items)
 	_body.text = "30 vagues   ·   Un boss toutes les 5 vagues   ·   20 skins\n" \
 		+ "ZQSD / WASD   Marcher     •     Maj / Espace   Dash\n" \

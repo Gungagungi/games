@@ -36,9 +36,20 @@ func _draw() -> void:
 	_draw_vignettes(vp, mech)
 	if not game.in_play():
 		return
+	if game.camera.cockpit:
+		preload("res://ui/cockpit.gd").draw(self,vp)
 	_draw_crosshair(vp * 0.5)
 	_draw_top_left()
-	_draw_boss_bar(vp)
+	if game.escape_ray != null:
+		var v: Vector3 = game.escape_ray.global_position - mech.position
+		var dir := Vector2(v.dot(game.camera.right_flat()),-v.dot(game.camera.forward_flat())).normalized()
+		var p := Vector2(vp.x/2,80)
+		draw_circle(p,32,Color("031429de"))
+		draw_colored_polygon(PackedVector2Array([p+dir*27,p-dir*15+dir.orthogonal()*15,
+			p-dir*7,p-dir*15-dir.orthogonal()*15]),Color("ffdf40"))
+		_text(p+Vector2(-89,54),"RAYON   %d m" % ceili(v.length()),22,Color("ffe651"))
+	else:
+		_draw_boss_bar(vp)
 	_draw_bars(vp, mech)
 	if not GameState.touch_mode:
 		_draw_skills(Vector2(24, vp.y - 24 - SLOT - 92), mech)
@@ -150,6 +161,8 @@ func _draw_bars(vp: Vector2, mech: Mech) -> void:
 	if GameState.touch_mode:
 		# En tactile, le bas gauche appartient au stick de marche.
 		x = vp.x * 0.5 - 160.0
+		if game.camera.cockpit:
+			y -= 94
 	_bar(Rect2(x, y - 50, 320, 20), mech.hp / mech.max_hp,
 		Color(0.85, 0.25, 0.3), "BLINDAGE  %d / %d" % [ceili(maxf(mech.hp, 0.0)), int(mech.max_hp)])
 	if mech.shield_max > 0.0:

@@ -1,57 +1,53 @@
 shader_type spatial;
-render_mode diffuse_lambert;
-
-// Pierres des murs, projetées selon la face (triplanaire simple) : moellons
-// en quinconce sur les côtés, gravats sur le dessus, mousse au pied du mur.
-// La couleur de chaque case vient de la couleur de sommet (village_builder.gd).
-
-varying vec3 world_pos;
-varying vec3 world_normal;
-
-float hash(vec2 p) {
-	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
-
-float noise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	vec2 u = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
-		mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
-}
+render_mode diffuse_lambert, specular_disabled;
+global uniform float city_day;
+varying vec3 pos;
+varying vec3 axis;
+varying vec2 face;
 
 void vertex() {
-	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-}
-
-void fragment() {
-	vec3 an = abs(world_normal);
-	vec3 base = COLOR.rgb;
-	vec3 col;
-	if (an.y > 0.5) {
-		// Dessus : gravats et pierres disjointes.
-		vec2 p = world_pos.xz;
-		col = base * (0.55 + 0.35 * noise(p * 3.0));
-		col = mix(col, vec3(0.1, 0.13, 0.07), smoothstep(0.55, 0.8, noise(p * 0.8)) * 0.6);
-	} else {
-		vec2 uv = an.x > an.z ? world_pos.zy : world_pos.xy;
-		vec2 s = uv * vec2(1.25, 2.6);
-		float row = floor(s.y);
-		s.x += mod(row, 2.0) * 0.5 + hash(vec2(row, 9.0)) * 0.3;
-		vec2 id = floor(s);
-		vec2 f = fract(s);
-		float edge = min(min(f.x, 1.0 - f.x) * 1.8, min(f.y, 1.0 - f.y));
-		float stone = smoothstep(0.03, 0.09, edge);
-		vec3 st = base * (0.7 + 0.5 * hash(id));
-		st *= 0.85 + 0.25 * noise(uv * 5.0);
-		col = mix(base * 0.25, st, stone);
-		// Mousse et humidité au pied du mur.
-		float moss = (1.0 - smoothstep(0.0, 0.9, world_pos.y)) * smoothstep(0.35, 0.7, noise(uv * 1.7));
-		col = mix(col, vec3(0.08, 0.12, 0.05), moss * 0.7);
-		// Arêtes noircies en haut du mur, comme brûlées.
-		col *= 1.0 - smoothstep(0.5, 1.0, noise(uv * 0.6 + vec2(3.0))) * 0.35;
+	// Les colonnes décoratives au-dessus des murs ne participent pas
+	// aux collisions. Les rétracter près de la caméra libère le réticule.
+	float height = length(MODEL_MATRIX[1].xyz);
+	if (height > 6.0 && height < 9.0 && MODEL_MATRIX[3].y < 8.0) {
+		float dist = distance(CAMERA_POSITION_WORLD.xz,MODEL_MATRIX[3].xz);
+		VERTEX.y = mix(.5,VERTEX.y,smoothstep(9.5,14.0,dist));
 	}
-	ALBEDO = col * (0.54 + 0.42 * smoothstep(0.0,1.8,world_pos.y));
-	ROUGHNESS = 0.92;
+	pos = (MODEL_MATRIX * vec4(VERTEX,1.)).xyz;
+	axis = abs(normalize((MODEL_MATRIX * vec4(NORMAL,0.)).xyz));
+	face = UV;
+}
+float hash(vec2 p) {
+	vec3 v = fract(p.xyx*vec3(.1031,.103,.0973));
+	v += dot(v,v.yzx+33.33);
+	return fract((v.x+v.y)*v.z);
+}
+void fragment() {
+	vec3 cyan = vec3(.035,.68,1.0);
+	vec3 black = vec3(.018,.026,.046);
+	vec2 p = vec2(axis.x > .5 ? pos.z : pos.x, pos.y);
+	float glow = 0.;
+	if (axis.y < .5) {
+		bool tower = pos.y > 8.1;
+		vec2 grid = p / (tower ? vec2(1.72,2.65) : vec2(2.,2.15));
+		vec2 cell = floor(grid);
+		float key = hash(cell + floor(vec2(pos.x+pos.z-p.x+0.173,0.0))*0.73);
+		vec2 uv = abs(fract(grid)-.5);
+		vec2 aa = clamp(fwidth(grid),vec2(.008),vec2(.22));
+		vec2 pane = 1.-smoothstep(vec2(.31,.194)-aa,vec2(.31,.194)+aa,uv);
+		float window = pane.x*pane.y;
+		float on = smoothstep(.44,.55,key+.06*sin(TIME*.7+key*90.+cell.y));
+		float trim = tower ? step(.981,face.y)*.65 + step(.979,face.x)*.45 : 0.;
+		if (!tower) {
+			window *= .38;
+			trim = (1.-smoothstep(.02,.045,abs(pos.y-.29)))*.32;
+		}
+		black += vec3(.014,.028,.055)*window;
+		glow = window*(.055+on*(.28+.5*key))+trim;
+		cyan = mix(vec3(.035,.32,1.),vec3(.1,.91,1.),hash(vec2(cell.y,7.)));
+	}
+	ALBEDO = black;
+	ROUGHNESS = .38;
+	METALLIC = .44;
+	EMISSION = cyan*glow*mix(1.32,.82,city_day);
 }

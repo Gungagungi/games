@@ -4,7 +4,7 @@ const DURATION := 6.4
 const GOLD := Color(1.8, 1.42, 0.025)
 var elapsed := 0.0
 var _disk: Node3D
-var ground := ShaderMaterial.new()
+var _return_view: Transform3D
 var _spikes: Array[MeshInstance3D] = []
 var _beams: Array[MeshInstance3D] = []
 var _light := OmniLight3D.new()
@@ -14,10 +14,6 @@ func _ready() -> void:
 	black.disable_fog = true
 	var gold := Shapes.glow_mat(GOLD, 1.0)
 	gold.disable_fog = true
-	# Un sol opaque masque le corps sous le disque, même si le point
-	# d'apparition de la partie se trouve au milieu d'une ruine.
-	ground.shader = preload("res://fx/destroyer_floor.gdshader")
-	Shapes.cylinder(self, 135, 0.2, Vector3.DOWN*0.1, ground, 64)
 	_disk = Shapes.pivot(self, Vector3.ZERO)
 	Shapes.cylinder(_disk, 7.7, 0.22, Vector3.DOWN*0.11, gold, 96)
 	Shapes.cylinder(_disk, 7.49, 0.22, Vector3.DOWN*0.093, black, 96)
@@ -44,10 +40,14 @@ func advance(delta: float, camera: Camera3D) -> bool:
 		AudioManager.sfx("laser_charge", -5, 0)
 	if previous < 4.85 and elapsed >= 4.85:
 		AudioManager.sfx("titan_ultimate", -6, 0)
+	if previous == 0.0 and delta == 0.0:
+		_return_view = camera.global_transform
 	_pose(elapsed)
 	var pan := smoothstep(0.3,5.9,elapsed)
-	camera.global_position = to_global(Vector3(4.5-6.0*pan,12.0-6.8*pan, -15.0+0.25*pan))
-	camera.look_at(to_global(Vector3.UP*(0.55+3.7*smoothstep(0.65,3.8,elapsed))))
+	camera.global_position = to_global(Vector3(1.25-2.25*pan,9.0-3.8*pan, -14.75))
+	camera.look_at(to_global(Vector3.UP*(1.15+3.1*smoothstep(0.65,3.8,elapsed))))
+	var transition := smoothstep(5.52,DURATION,elapsed)
+	camera.global_transform = camera.global_transform.interpolate_with(_return_view,transition)
 	return elapsed >= DURATION
 
 func _pose(t: float) -> void:
@@ -58,20 +58,19 @@ func _pose(t: float) -> void:
 	var charge := smoothstep(4.72,5.32,t)
 	var fade := smoothstep(5.48,DURATION,t)
 	var power := charge*(1.0-fade)
-	var radius := smoothstep(0,0.72,t)
-	ground.set_shader_parameter("radius",radius)
+	var radius := smoothstep(0,0.72,t)*(1.0-fade)
 	_disk.position.y = lerpf(-0.06,0.09,smoothstep(0,0.4,t))
 	_disk.scale = Vector3(maxf(0.001,radius),1,maxf(0.001,radius))
 	boss._body.position.y = -9.5*(1.0-rise)
 	for i in _spikes.size():
 		var spike := _spikes[i]
 		var base := Vector3(spike.position.x,0,spike.position.z)
-		var height := (10.8 if base.z > 0 else 7.7)*smoothstep(0.58,1.95,t)
+		var height := (10.8 if base.z > 0 else 7.7)*smoothstep(0.58,1.95,t)*(1.0-fade)
 		height = maxf(0.001,height)
-		spike.visible = t > 0.58
-		spike.scale.y = height
+		spike.visible = height > 0.06
+		spike.scale = Vector3(1.0-fade*0.999,height,1.0-fade*0.999)
 		spike.position.y = height*0.5
-		var offset := -base*0.53*bend
+		var offset := -base*0.53*bend*(1.0-fade)
 		(spike.material_override as ShaderMaterial).set_shader_parameter("offset",offset)
 		var tip := base+Vector3.UP*height+offset
 		var beam := _beams[i]

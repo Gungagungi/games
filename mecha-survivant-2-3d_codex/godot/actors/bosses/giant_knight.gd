@@ -68,10 +68,12 @@ func _behaviour(delta: float) -> void:
 		_charge()
 
 func _charge() -> void:
+	var origin := flat()
 	var dir := (mech_flat() - flat()).normalized()
 	var to := flat() + dir * CHARGE_DISTANCE
 	position = Vector3(to.x, position.y, to.y)
 	_clamp_inside()
+	_charge_impact(origin)
 	Shapes.burst(get_parent(), position + Vector3(0, 0.5, 0), Color(0.6, 0.55, 0.45), 20, 8.0, 0.3)
 	EventBus.screen_shake_requested.emit(0.8)
 	if distance_to_mech() <= radius + 30.0 * PX + Mech.RADIUS:

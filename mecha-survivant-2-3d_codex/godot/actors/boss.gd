@@ -25,6 +25,7 @@ var speed_mul := 1.0
 var damage_mul := 1.0
 ## Couleur de la barre de vie et du marqueur radar.
 var bar_color := Color(0.85, 0.3, 0.3)
+var charging := false
 var _dying := 0.0
 
 func configure_boss(tier: int) -> void:
@@ -244,3 +245,9 @@ func _clear_attacks(also_projectiles := false) -> void:
 func _smoke_phase_log(new_phase: int) -> void:
 	if GameState.smoke_test:
 		print("[smoke] %s : phase %d/%d" % [display_name, new_phase + 1, phase_count()])
+
+func _charge_impact(origin: Vector2) -> void:
+	if Village.current != null and not origin.is_equal_approx(flat()):
+		charging = true
+		Village.current.charge_impact(self,origin,flat())
+		charging = false

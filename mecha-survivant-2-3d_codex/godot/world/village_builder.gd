@@ -27,6 +27,7 @@ static func build(v: Village) -> Node3D:
 	_build_ground(v, root)
 	_build_walls(v, root)
 	var batch := Batch.new()
+	_build_city(v,batch)
 	_build_props(v, batch)
 	_build_lights(v, root, batch)
 	batch.flush(root)
@@ -80,22 +81,44 @@ static func _build_walls(v: Village, root: Node3D) -> void:
 	mat.shader = WallShader
 	for cy in ceili(float(Village.ROWS) / CHUNK):
 		for cx in ceili(float(Village.COLS) / CHUNK):
-			var st := SurfaceTool.new()
-			st.begin(Mesh.PRIMITIVE_TRIANGLES)
-			var any := false
-			for y in range(cy * CHUNK, mini((cy + 1) * CHUNK, Village.ROWS)):
-				for x in range(cx * CHUNK, mini((cx + 1) * CHUNK, Village.COLS)):
-					var c := Vector2i(x, y)
-					if _wall_like(v, c):
-						_wall_cell(v, st, c)
-						any = true
-			if not any:
-				continue
-			st.generate_normals()
-			var mi := MeshInstance3D.new()
-			mi.mesh = st.commit()
-			mi.material_override = mat
-			root.add_child(mi)
+			_build_chunk(v,root,mat,cx,cy)
+
+static func refresh_walls(v: Village, root: Node3D, dirty: Dictionary) -> void:
+	var mat := ShaderMaterial.new()
+	mat.shader = WallShader
+	for key: Vector2i in dirty:
+		var old := root.get_node_or_null("Walls_%d_%d" % [key.x,key.y])
+		if old != null:
+			root.remove_child(old)
+			old.queue_free()
+		_build_chunk(v,root,mat,key.x,key.y)
+	var columns := root.get_node_or_null("Columns") as MultiMeshInstance3D
+	if columns != null:
+		var mm := columns.multimesh
+		for i in mm.instance_count:
+			var t := mm.get_instance_transform(i)
+			if v.kind_at(v.cell_of(Vector2(t.origin.x,t.origin.z))) != Village.WALL:
+				mm.set_instance_transform(i,Transform3D(Basis.IDENTITY, Vector3.DOWN*30))
+
+static func _build_chunk(v: Village,root: Node3D,mat: Material,cx: int,cy: int) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	var any := false
+	for y in range(cy * CHUNK, mini((cy + 1) * CHUNK, Village.ROWS)):
+		for x in range(cx * CHUNK, mini((cx + 1) * CHUNK, Village.COLS)):
+			var c := Vector2i(x, y)
+			if _wall_like(v, c):
+				_wall_cell(v, st, c)
+				any = true
+	if not any:
+		return
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.name = "Walls_%d_%d" % [cx,cy]
+	mi.mesh = st.commit()
+	mi.material_override = mat
+	root.add_child(mi)
 
 ## Un bloc de pierre par case : le dessus, et chaque face latérale là où la
 ## voisine est plus basse (de sa hauteur à la nôtre). Les faces entre deux
@@ -143,103 +166,61 @@ static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector
 
 # --- obstacles et décor ------------------------------------------------------
 
-static func _build_props(v: Village, b: Batch) -> void:
+# Les étages restent au-dessus de la caméra et des passages du village.
+# Ils partagent un MultiMesh, y compris les tours derrière le périmètre.
+static func _build_city(v: Village, batch: Batch) -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.randomize()
+	rng.seed = 70931
+	for r in v.buildings:
+		var center := (Vector2(r.position)+Vector2(r.size)*0.5)*Village.CELL
+		var size := Vector2(r.size)*Village.CELL
+		var base := Vector3(center.x,0,center.y)
+		_tower(batch,base,size,10.5,rng)
+		# Bandeau du hall, continu au-dessus des passages.
+		batch.add("tower",Basis.from_scale(Vector3(size.x+0.38,1.15,size.y+0.38)),
+			base+Vector3.UP*9.94)
+		for sx in [-1,1]:
+			for sz in [-1,1]:
+				var foot := base+Vector3(sx*(size.x*0.5-1),0,sz*(size.y*0.5-1))
+				var cell := v.cell_of(Vector2(foot.x,foot.z))
+				if v.kind_at(cell) == Village.WALL:
+					var h := v.height_at_cell(cell)
+					batch.add("column",Basis.from_scale(Vector3(1.95,10.5-h,1.95)),
+						foot+Vector3.UP*(10.5+h)*0.5)
+	var size := v.world_size()
+	for s in [-1,1]:
+		for i in range(-10,int(size.x)+15,17):
+			_tower(batch,Vector3(i,0,-13 if s<0 else size.y+13),Vector2(14,15),0,rng)
+		for i in range(6,int(size.y),17):
+			_tower(batch,Vector3(-13 if s<0 else size.x+13,0,i),Vector2(15,14),0,rng)
+
+static func _tower(batch: Batch, base: Vector3, size: Vector2, floor_y: float, rng: RandomNumberGenerator) -> void:
+	var h := rng.randi_range(5,14)*2.55
+	var inset := rng.randf_range(0.55,0.84)
+	var crown := rng.randi_range(1,4)*2.55
+	batch.add("tower",Basis.from_scale(Vector3(size.x,h,size.y)),base+Vector3.UP*(floor_y+h*0.5))
+	batch.add("tower",Basis.from_scale(Vector3(size.x*inset,crown,size.y*inset)),
+		base+Vector3.UP*(floor_y+h+crown*0.5))
+	if rng.randf()<0.45:
+		batch.add("mast",Basis.IDENTITY,base+Vector3.UP*(floor_y+h+crown+1.9))
+		batch.add("beacon",Basis.IDENTITY,base+Vector3.UP*(floor_y+h+crown+3.8))
+
+static func _build_props(v: Village, b: Batch) -> void:
 	for y in Village.ROWS:
 		for x in Village.COLS:
-			var c := Vector2i(x, y)
-			var p2 := v.cell_center(c)
-			var at := Vector3(p2.x, 0.0, p2.y)
+			var c := Vector2i(x,y)
+			var p := v.cell_center(c)
+			var at := Vector3(p.x,0,p.y)
 			match v.prop_at(c):
 				Village.Prop.TREE:
-					_tree(b, at, rng)
-				Village.Prop.ROCK:
-					_rocks(b, at, rng)
-				Village.Prop.BARREL:
-					_barrels(b, at, rng)
-				Village.Prop.GRAVE:
-					_grave(b, at, rng)
-				Village.Prop.STUB:
-					_rubble(b, at, rng, 4)
-				Village.Prop.FURNITURE:
-					_furniture(b, at, rng)
-			# Gravats au pied des murs de maison, côté intérieur ou rue.
-			if v.kind_at(c) == Village.FLOOR and rng.randf() < 0.06:
-				_rubble(b, at, rng, 2)
-
-static func _tree(b: Batch, at: Vector3, rng: RandomNumberGenerator) -> void:
-	var s := rng.randf_range(0.85, 1.2)
-	var yaw := rng.randf() * TAU
-	var lean := Basis(Vector3(1, 0, 0), rng.randf_range(-0.08, 0.08)).rotated(Vector3.UP, yaw)
-	b.add("trunk", lean.scaled(Vector3.ONE * s), at + Vector3(0, 2.1 * s, 0))
-	for i in rng.randi_range(3, 5):
-		var h := rng.randf_range(2.2, 4.0) * s
-		var ang := yaw + i * TAU / 4.0 + rng.randf_range(-0.4, 0.4)
-		var tilt := rng.randf_range(0.6, 1.1)
-		var basis := Basis(Vector3(0, 0, 1), tilt).rotated(Vector3.UP, ang)
-		var scale := rng.randf_range(0.7, 1.1) * s
-		var dir := basis * Vector3.UP
-		b.add("branch", basis.scaled(Vector3.ONE * scale), at + Vector3(0, h, 0) + dir * 0.8 * scale)
-
-static func _rocks(b: Batch, at: Vector3, rng: RandomNumberGenerator) -> void:
-	for i in rng.randi_range(1, 3):
-		var s := Vector3(rng.randf_range(0.7, 1.1), rng.randf_range(0.6, 1.0), rng.randf_range(0.7, 1.1))
-		if i > 0:
-			s *= 0.5
-		var off := Vector3(rng.randf_range(-0.4, 0.4), 0, rng.randf_range(-0.4, 0.4)) if i > 0 else Vector3.ZERO
-		var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(s)
-		b.add("rock", basis, at + off + Vector3(0, s.y * 0.45, 0))
-
-static func _barrels(b: Batch, at: Vector3, rng: RandomNumberGenerator) -> void:
-	var n := rng.randi_range(1, 3)
-	for i in n:
-		var off := Vector3(rng.randf_range(-0.45, 0.45), 0, rng.randf_range(-0.45, 0.45)) if n > 1 else Vector3.ZERO
-		var basis := Basis(Vector3.UP, rng.randf() * TAU)
-		if i == 2:
-			# Le troisième est couché.
-			basis = Basis(Vector3(1, 0, 0), PI / 2).rotated(Vector3.UP, rng.randf() * TAU)
-			b.add("barrel", basis, at + off + Vector3(0, 0.42, 0))
-			continue
-		b.add("barrel", basis, at + off + Vector3(0, 0.58, 0))
-		b.add("band", basis, at + off + Vector3(0, 0.25, 0))
-		b.add("band", basis, at + off + Vector3(0, 0.9, 0))
-
-static func _grave(b: Batch, at: Vector3, rng: RandomNumberGenerator) -> void:
-	var tilt := Basis(Vector3(1, 0, 0), rng.randf_range(-0.15, 0.12)) \
-		.rotated(Vector3(0, 0, 1), rng.randf_range(-0.12, 0.12))
-	var base := at + Vector3(0, 0, -0.45)
-	if rng.randf() < 0.6:
-		b.add("stone_slab", tilt, base + Vector3(0, 0.5, 0))
-		b.add("stone_round", tilt * Basis(Vector3(1, 0, 0), PI / 2), base + tilt * Vector3(0, 1.0, 0))
-	else:
-		b.add("cross_post", tilt, base + Vector3(0, 0.6, 0))
-		b.add("cross_bar", tilt, base + tilt * Vector3(0, 0.85, 0))
-	b.add("mound", Basis.IDENTITY, at + Vector3(0, 0.08, 0.3))
-
-static func _rubble(b: Batch, at: Vector3, rng: RandomNumberGenerator, count: int) -> void:
-	for i in count:
-		var s := rng.randf_range(0.25, 0.6)
-		var off := Vector3(rng.randf_range(-0.9, 0.9), s * 0.3, rng.randf_range(-0.9, 0.9))
-		var basis := Basis.from_euler(Vector3(rng.randf() * 0.6, rng.randf() * TAU, rng.randf() * 0.6)).scaled(Vector3(s * 1.3, s * 0.7, s))
-		b.add("rubble", basis, at + off)
-
-## Mobilier renversé (sans collision, comme dans la v2) : table, chaise
-## couchée ou caisse éventrée.
-static func _furniture(b: Batch, at: Vector3, rng: RandomNumberGenerator) -> void:
-	var yaw := Basis(Vector3.UP, rng.randf() * TAU)
-	match rng.randi() % 3:
-		0:
-			b.add("table_top", yaw, at + Vector3(0, 0.75, 0))
-			for sx in [-0.6, 0.6]:
-				for sz in [-0.32, 0.32]:
-					b.add("leg", yaw, at + yaw * Vector3(sx, 0.37, sz))
-		1:
-			var fallen := yaw * Basis(Vector3(1, 0, 0), PI / 2)
-			b.add("chair_seat", fallen, at + Vector3(0, 0.25, 0))
-			b.add("chair_back", fallen, at + fallen * Vector3(0, 0.0, -0.3) + Vector3(0, 0.25, 0))
-		_:
-			b.add("crate", yaw * Basis(Vector3(0, 0, 1), 0.2), at + Vector3(0, 0.4, 0))
+					b.add("mast",Basis.from_scale(Vector3(3,1.55,3)),at+Vector3.UP*2.95)
+					for i in 3:
+						b.add("terminal",Basis.IDENTITY,at+Vector3.UP*(4.75+i*0.36))
+				Village.Prop.ROCK, Village.Prop.GRAVE, Village.Prop.BARREL, Village.Prop.FURNITURE:
+					var h := v.height_at_cell(c)
+					var w := 1.48 if v.prop_at(c)==Village.Prop.ROCK else 0.94
+					b.add("cabinet",Basis.from_scale(Vector3(w,h,w)),at+Vector3.UP*h*0.5)
+					b.add("terminal",Basis.from_scale(Vector3(w,1,w)),at+Vector3.UP*h*0.8)
 
 # --- lumières ----------------------------------------------------------------
 
@@ -248,44 +229,21 @@ static func _build_lights(v: Village, root: Node3D, b: Batch) -> void:
 		var p: Vector3 = v.light_spots[i]
 		var brazier := i < 4
 		var light := OmniLight3D.new()
-		light.light_color = Color(1.0, 0.56, 0.24)
-		light.light_energy = 10.0 if brazier else 5.0
+		light.light_color = Color("37bdff")
+		light.light_energy = 4.0 if brazier else 2.4
 		light.omni_range = 15.0 if brazier else 12.0
 		light.omni_attenuation = 0.95
 		if brazier:
 			b.add("brazier_bowl", Basis.IDENTITY, p + Vector3(0, 0.55, 0))
 			b.add("ember", Basis.IDENTITY, p + Vector3(0, 1.15, 0))
 			light.position = p + Vector3(0, 2.0, 0)
-			_flames(root, p + Vector3(0, 1.2, 0))
+
 		else:
 			b.add("pole", Basis.IDENTITY, p + Vector3(0, 1.6, 0))
 			b.add("lamp_arm", Basis.IDENTITY, p + Vector3(0.35, 3.1, 0))
 			b.add("lamp", Basis.IDENTITY, p + Vector3(0.7, 2.85, 0))
 			light.position = p + Vector3(0.7, 2.6, 0)
 		root.add_child(light)
-
-static func _flames(root: Node3D, at: Vector3) -> void:
-	var p := CPUParticles3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3.ONE * 0.18
-	p.mesh = mesh
-	p.material_override = Shapes.glow_mat(Color(1.0, 0.45, 0.12), 3.0)
-	p.amount = 14
-	p.lifetime = 0.7
-	p.direction = Vector3.UP
-	p.spread = 18.0
-	p.initial_velocity_min = 1.2
-	p.initial_velocity_max = 2.4
-	p.gravity = Vector3(0, 1.0, 0)
-	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	p.emission_sphere_radius = 0.3
-	var curve := Curve.new()
-	curve.add_point(Vector2(0, 1))
-	curve.add_point(Vector2(1, 0))
-	p.scale_amount_curve = curve
-	p.position = at
-	root.add_child(p)
-
 
 ## Regroupe les pièces de décor par maillage, puis en fait un MultiMesh chacun.
 class Batch:
@@ -307,6 +265,8 @@ class Batch:
 			for i in list.size():
 				mm.set_instance_transform(i, list[i])
 			var mmi := MultiMeshInstance3D.new()
+			if key == "column":
+				mmi.name = "Columns"
 			mmi.multimesh = mm
 			mmi.material_override = def[1]
 			if def.size() > 2 and not def[2]:
@@ -315,58 +275,31 @@ class Batch:
 
 	## [maillage, matériau, ombre portée ?] de chaque pièce.
 	static func _piece(key: String) -> Array:
-		var bark := Shapes.mat(Color(0.16, 0.12, 0.1), 0.0, 1.0)
 		var stone := Shapes.mat(Color(0.34, 0.34, 0.35), 0.0, 0.9)
-		var wood := Shapes.mat(Color(0.32, 0.2, 0.11), 0.0, 0.85)
 		var iron := Shapes.mat(Color(0.14, 0.14, 0.16), 0.7, 0.5)
 		match key:
-			"trunk":
-				return [_cyl(0.16, 0.42, 4.2, 7), bark]
-			"branch":
-				return [_cyl(0.03, 0.13, 1.8, 5), bark]
-			"rock":
-				var s := SphereMesh.new()
-				s.radius = 0.9
-				s.height = 1.6
-				s.radial_segments = 7
-				s.rings = 4
-				return [s, Shapes.mat(Color(0.3, 0.3, 0.31), 0.0, 0.95)]
-			"barrel":
-				return [_cyl(0.4, 0.4, 1.15, 10), wood]
-			"band":
-				return [_cyl(0.425, 0.425, 0.08, 10), iron]
-			"stone_slab":
-				return [_box(Vector3(0.8, 1.0, 0.22)), stone]
-			"stone_round":
-				return [_cyl(0.4, 0.4, 0.22, 10), stone]
-			"cross_post":
-				return [_box(Vector3(0.16, 1.2, 0.16)), stone]
-			"cross_bar":
-				return [_box(Vector3(0.7, 0.16, 0.16)), stone]
-			"mound":
-				return [_box(Vector3(0.85, 0.18, 1.3)), Shapes.mat(Color(0.16, 0.12, 0.08), 0.0, 1.0), false]
-			"rubble":
-				return [_box(Vector3.ONE), Shapes.mat(Color(0.3, 0.29, 0.28), 0.0, 0.95)]
-			"table_top":
-				return [_box(Vector3(1.4, 0.08, 0.8)), wood]
-			"leg":
-				return [_box(Vector3(0.08, 0.74, 0.08)), wood]
-			"chair_seat":
-				return [_box(Vector3(0.5, 0.06, 0.5)), wood]
-			"chair_back":
-				return [_box(Vector3(0.5, 0.6, 0.06)), wood]
-			"crate":
-				return [_box(Vector3(0.8, 0.8, 0.8)), Shapes.mat(Color(0.38, 0.26, 0.14), 0.0, 0.85)]
+			"tower", "column":
+				var facade := ShaderMaterial.new()
+				facade.shader = WallShader
+				return [_box(Vector3.ONE),facade,false]
+			"cabinet":
+				return [_box(Vector3.ONE),iron]
+			"terminal":
+				return [_box(Vector3(1.02,0.12,1.02)),Shapes.glow_mat(Color("33cfff"),1.45),false]
+			"mast":
+				return [_cyl(0.09,0.14,3.8,8),iron]
+			"beacon":
+				return [_box(Vector3.ONE*0.38),Shapes.glow_mat(Color("ff526a"),2),false]
 			"brazier_bowl":
 				return [_cyl(0.55, 0.3, 1.1, 10), iron]
 			"ember":
-				return [_box(Vector3(0.75, 0.2, 0.75)), Shapes.glow_mat(Color(1.0, 0.42, 0.1), 3.0), false]
+				return [_box(Vector3(0.75, 0.2, 0.75)), Shapes.glow_mat(Color("37ccff"), 3.0), false]
 			"pole":
 				return [_cyl(0.07, 0.09, 3.2, 6), iron]
 			"lamp_arm":
 				return [_box(Vector3(0.8, 0.06, 0.06)), iron]
 			"lamp":
-				return [_box(Vector3(0.28, 0.4, 0.28)), Shapes.glow_mat(Color(1.0, 0.7, 0.35), 2.6), false]
+				return [_box(Vector3(0.28, 0.4, 0.28)), Shapes.glow_mat(Color("66ddff"), 2.6), false]
 		return [_box(Vector3.ONE), stone]
 
 	static func _box(size: Vector3) -> BoxMesh:

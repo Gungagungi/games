@@ -17,6 +17,7 @@ const PITCH_MIN := -0.95
 const PITCH_MAX := 0.3
 const AIM_RANGE := 140.0
 
+var cockpit := false
 var yaw := 0.0
 var pitch := -0.2
 var target: Node3D
@@ -53,6 +54,10 @@ func follow(delta: float) -> void:
 		return
 	shake = maxf(shake - delta * 3.0, 0.0)
 	var d := look_dir()
+	if cockpit:
+		global_position = target.position + Vector3.UP*2.62
+		look_at(global_position+d, Vector3.UP)
+		return
 	var pivot := target.position + Vector3(0, HEIGHT, 0)
 	_lateral = move_toward(_lateral, lateral_target, delta * 8.0) if delta > 0.0 else lateral_target
 	var offset := -d * DIST + right_flat() * _lateral

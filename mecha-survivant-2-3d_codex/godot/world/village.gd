@@ -50,6 +50,7 @@ var _plaza := Rect2i()
 ## Lumières du village (lanternes, braseros) : positions, pour le builder.
 var light_spots: Array[Vector3] = []
 
+var buildings: Array[Rect2i] = []
 var _visual: Node3D
 
 func _enter_tree() -> void:
@@ -315,6 +316,7 @@ func generate() -> void:
 	_plaza = Rect2i(_center - Vector2i(6, 4), Vector2i(12, 8))
 	var streets := _lay_streets()
 	_fill_rect(_plaza, STREET)
+	buildings.clear()
 	_raise_buildings(streets)
 	_lay_graveyards(streets)
 	_scatter_obstacles()
@@ -421,6 +423,7 @@ func _raise_buildings(blocks: Array[Rect2i]) -> void:
 					break
 
 func _house(r: Rect2i) -> void:
+	buildings.append(r)
 	var floor_v := randi() % 5
 	for y in range(r.position.y, r.end.y):
 		for x in range(r.position.x, r.end.x):
@@ -434,18 +437,6 @@ func _house(r: Rect2i) -> void:
 	_door(r, 2)
 	if randf() < 0.6:
 		_door(r, randi() % 4)
-	for y in range(r.position.y, r.end.y):
-		for x in range(r.position.x, r.end.x):
-			var i := y * COLS + x
-			if _kind[i] != WALL:
-				continue
-			var roll := randf()
-			if roll < 0.08:
-				_kind[i] = FLOOR
-				_variant[i] = floor_v
-			elif roll < 0.2:
-				_kind[i] = BLOCK
-				_prop[i] = Prop.STUB
 	for f in randi_range(1, 4):
 		var c := Vector2i(randi_range(r.position.x + 1, r.end.x - 2),
 			randi_range(r.position.y + 1, r.end.y - 2))
@@ -540,22 +531,18 @@ func _compute_reach() -> void:
 
 # --- volumes 3D ------------------------------------------------------------
 
-## Hauteur et rayon de tir de chaque case pleine. Les murs de maison sont
-## ruinés : hauteur irrégulière d'une case à l'autre, quelques pans plus bas.
+## Hauteur et rayon de tir de chaque case pleine.
 ## L'enceinte est un rempart haut, qui ferme la vue.
 func _assign_heights() -> void:
 	for y in ROWS:
 		for x in COLS:
 			var i := y * COLS + x
-			var v := _variant[i]
 			match _kind[i]:
 				WALL:
 					if x == 0 or y == 0 or x == COLS - 1 or y == ROWS - 1:
-						_height[i] = 6.5 + float(v % 5) * 0.35
+						_height[i] = 7.5
 					else:
-						_height[i] = 2.8 + float(v % 7) * 0.22
-						if v % 11 == 0:
-							_height[i] = 1.8
+						_height[i] = 3.8
 				BLOCK:
 					match _prop[i]:
 						Prop.TREE:
@@ -571,7 +558,7 @@ func _assign_heights() -> void:
 							_height[i] = 1.15
 							_hit_r[i] = 0.55
 						_:
-							_height[i] = 1.2 + float(v % 4) * 0.2
+							_height[i] = 1.2 + float(_variant[i] % 4) * 0.2
 
 ## Lanternes aux carrefours et braseros autour de la place : la nuit, ce sont
 ## elles qui éclairent le village. Leur nombre reste modéré — en rendu
@@ -597,3 +584,38 @@ func _rebuild_visual() -> void:
 		_visual.queue_free()
 	_visual = VillageBuilder.build(self)
 	add_child(_visual)
+
+# Seules les attaques de charge appellent cette méthode. L’enceinte extérieure
+# reste la limite du monde. Le balayage couvre aussi les charges instantanées.
+func charge_impact(actor: Node, origin: Vector2, dest: Vector2) -> void:
+	if not actor is Boss or not actor.alive or not actor.charging or not GameState.running:
+		return
+	var dirty := {}
+	var steps := maxi(1, ceili(origin.distance_to(dest)/(CELL*0.4)))
+	for k in range(steps+1):
+		var pos := origin.lerp(dest,float(k)/steps)
+		var center := cell_of(pos)
+		for y in range(center.y-1,center.y+2):
+			for x in range(center.x-1,center.x+2):
+				var c := Vector2i(x,y)
+				if x<=0 or y<=0 or x>=COLS-1 or y>=ROWS-1 or kind_at(c)!=WALL:
+					continue
+				var mid := cell_center(c)
+				var d := (pos-mid).abs()-Vector2.ONE*CELL*0.5
+				if d.max(Vector2.ZERO).length()>minf(actor.radius,1.45):
+					continue
+				var i := idx(c)
+				_kind[i] = FLOOR
+				_height[i] = 0.0
+				_hit_r[i] = 0.0
+				_prop[i] = Prop.NONE
+				for n in [Vector2i.ZERO,Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+					dirty[(c+n)/VillageBuilder.CHUNK] = true
+				Shapes.burst(_visual,Vector3(mid.x,1.6,mid.y),Color("6187ae"),16,7.5,0.36)
+				Blast.spawn(_visual,mid,2.4,Color("ffad3b"))
+	if dirty.is_empty():
+		return
+	_compute_reach()
+	_seek_origin = Vector2i(-1,-1)
+	VillageBuilder.refresh_walls(self,_visual,dirty)
+	AudioManager.sfx("fireball_impact",-5)

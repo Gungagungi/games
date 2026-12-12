@@ -163,6 +163,8 @@ func _ready() -> void:
 		if GameState.smoke_test:
 			print("[smoke] %s : raccourci phase %d/%d, %.0f PV" % [display_name, phase + 1, phase_count(), hp])
 
+signal escape_started
+var pursuing := false
 var cinematic := false
 
 func _on_spawn() -> void:
@@ -181,10 +183,15 @@ func _pace() -> float:
 	return 1.0 - 0.1 * phase
 
 func _behaviour(delta: float) -> void:
+	if pursuing:
+		_chase(delta,Mech.BASE_SPEED*0.74/speed)
+		return
 	if _lunge > 0.0:
 		_lunge -= delta
 		if distance_to_mech() > 90.0 * PX:
+			var origin := flat()
 			_chase(delta, speed_mul * LUNGE_SPEED)
+			_charge_impact(origin)
 	else:
 		_keep_range(delta, 240.0)
 	_visor_glow = maxf(0.0, _visor_glow - delta)
@@ -378,20 +385,21 @@ func _animate(delta: float) -> void:
 	_conduit_mat.albedo_color = Color(base.r * w, base.g * w, base.b * w)
 
 func die() -> void:
-	if not alive:
+	if not alive or pursuing:
 		return
-	var drop := flat()
-	if Village.current != null:
-		drop = Boss.free_spot(drop)
+	hp = 0
+	immune = true
+	pursuing = true
+	_lunge = 0
 	_clear_attacks(true)
 	for n in get_parent().get_children():
 		if n is DestroyerRobot:
 			# Ses robots s'éteignent avec lui, sans rapporter de points.
 			n.alive = false
 			n.queue_free()
-	super()
-	var gem := Pickup.gem()
-	gem.position = Vector3(drop.x, 0.0, drop.y)
-	get_parent().call_deferred("add_child", gem)
-	EventBus.dialogue_requested.emit(display_name,
-		"Impossible... La gemme... elle ne devait jamais tomber entre tes mains...")
+	escape_started.emit()
+
+func finish() -> void:
+	if alive and pursuing:
+		hide()
+		super.die()
