@@ -149,6 +149,11 @@ func _build(sk: Dictionary = {}, silhouette := false) -> void:
 	var cockpit := Shapes.glow_mat(glow_c, 2.0 if not silhouette else 1.0)
 	var vent := Shapes.glow_mat(Color(1.0, 0.45, 0.1) if not silhouette else glow_c, 1.6)
 
+	const Armor = preload("res://actors/armor.gd")
+	var armor := Armor.new(hull_c, accent_c)
+	if not silhouette:
+		Armor.brushed(_hull_mat)
+		Armor.brushed(accent)
 	legs = Shapes.pivot(self, Vector3.ZERO)
 	Shapes.box(legs, Vector3(1.5, 0.45, 0.9), Vector3(0, 1.75, 0), dark)
 	for side in [-1.0, 1.0]:
@@ -169,12 +174,16 @@ func _build(sk: Dictionary = {}, silhouette := false) -> void:
 		var joint := Shapes.cylinder(hip, 0.22, 0.57, Vector3(0,-0.83,0), dark, 8)
 		joint.rotation.z = PI / 2
 		Shapes.cylinder(joint, 0.14, 0.6, Vector3.ZERO, accent, 8)
+		if not silhouette:
+			armor.leg(hip, side)
 		_leg_pivots.append(hip)
 
+	if not silhouette:
+		armor.waist(legs)
 	torso = Shapes.pivot(self, Vector3(0, 2.0, 0))
 	Shapes.box(torso, Vector3(1.9, 1.05, 1.5), Vector3(0, 0.45, 0), _hull_mat)
 	Shapes.box(torso, Vector3(1.4, 0.35, 1.2), Vector3(0, 1.1, 0.05), dark)
-	Shapes.box(torso, Vector3(1.05, 0.42, 0.2), Vector3(0, 0.6, -0.78), cockpit)
+	Shapes.box(torso, Vector3(0.94, 0.145, 0.06), Vector3(0, 0.62, -0.965), cockpit)
 	Shapes.box(torso, Vector3(1.6, 0.12, 0.3), Vector3(0, 0.95, -0.7), accent)  # bandeau
 	Shapes.box(torso, Vector3(1.2, 0.7, 0.5), Vector3(0, 0.55, 0.85), dark)
 	# Fentes d'évacuation horizontales : deux carrés lumineux sur le dos se
@@ -198,6 +207,8 @@ func _build(sk: Dictionary = {}, silhouette := false) -> void:
 	Shapes.cylinder(torso, 0.04, 0.9, Vector3(0.6, 1.6, 0.3), dark, 6)
 	Shapes.sphere(torso, 0.07, Vector3(0.6, 2.07, 0.3), Shapes.glow_mat(Color(1, 0.2, 0.15), 3.0), 6)
 	_build_parts(parts, dark, accent, cockpit)
+	if not silhouette:
+		armor.body(torso, parts)
 	for side in [-1.0, 1.0]:
 		var arm := Shapes.pivot(torso, Vector3(1.25 * side, 0.45, 0))
 		Shapes.box(arm, Vector3(0.6, 0.7, 0.8), Vector3.ZERO, accent)
@@ -213,6 +224,8 @@ func _build(sk: Dictionary = {}, silhouette := false) -> void:
 			plate.rotation.x = PI/2
 			Shapes.cylinder(plate, 0.21, 0.1, Vector3.ZERO, _hull_mat, 8)
 			Shapes.cylinder(plate, 0.105, 0.12, Vector3.ZERO, cockpit, 6)
+		if not silhouette:
+			armor.shoulder(arm, side, "plates" in parts)
 		var cannon := Shapes.pivot(arm, Vector3(0, -0.15, -0.3))
 		Shapes.box(cannon, Vector3(0.45, 0.45, 1.3), Vector3(0, 0, -0.4), dark)
 		if "gatling" in parts:
@@ -235,6 +248,9 @@ func _build(sk: Dictionary = {}, silhouette := false) -> void:
 		_flashes.append(flash)
 		_muzzles.append(muzzle)
 		_cannons.append(cannon)
+
+	Armor.bevel_boxes(legs)
+	Armor.bevel_boxes(torso)
 
 	# Phare : la nuit, il éclaire la rue devant le mech.
 	_lamp = SpotLight3D.new()
