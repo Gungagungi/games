@@ -81,6 +81,13 @@ jobs:
           mv mecha-survivant-2-3d/export/* mecha-survivant-2-3d/
           rmdir mecha-survivant-2-3d/export
 
+      - name: Exporter Mecha Survivant 2 · 3D Éclipse
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          mecha-survivant-2-3d_codex/scripts/build.sh
+          mv mecha-survivant-2-3d_codex/export/* mecha-survivant-2-3d_codex/
+          rmdir mecha-survivant-2-3d_codex/export
+
       - name: Exporter Hell's Survivant 2
         run: |
           export PATH="$HOME/.local/bin:$PATH"
