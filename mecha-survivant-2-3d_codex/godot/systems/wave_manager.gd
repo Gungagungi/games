@@ -100,7 +100,7 @@ func _drop_wave_potion() -> void:
 
 ## Niveau spécial : le Destructeur seul, sans renforts. La partie se termine
 ## par la gemme dorée qu'il lâche (écoutée par `main.gd`).
-func start_destroyer(final_phase := false) -> void:
+func start_destroyer(final_phase := false) -> DestroyerBoss:
 	wave_active = true
 	_boss_alive = false
 	remaining_to_spawn = 0
@@ -108,6 +108,7 @@ func start_destroyer(final_phase := false) -> void:
 	EventBus.wave_started.emit(GameState.wave)
 	_spawn_boss(DESTROYER, final_phase)
 	AudioManager.play_music("titan")
+	return boss as DestroyerBoss
 
 ## Entraînement contre le Cristal : même cadre que le Destructeur ; la fin
 ## passe par `EventBus.crystal_destroyed` (écouté par `main.gd`).

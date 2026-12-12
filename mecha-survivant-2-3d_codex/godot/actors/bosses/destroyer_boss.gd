@@ -163,7 +163,13 @@ func _ready() -> void:
 		if GameState.smoke_test:
 			print("[smoke] %s : raccourci phase %d/%d, %.0f PV" % [display_name, phase + 1, phase_count(), hp])
 
+var cinematic := false
+
 func _on_spawn() -> void:
+	if not cinematic:
+		announce()
+
+func announce() -> void:
 	if _final_shortcut:
 		EventBus.dialogue_requested.emit(display_name,
 			"Tu me trouves déjà à genoux... Peu importe : je t'emporte avec moi dans l'ANNIHILATION.")

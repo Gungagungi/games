@@ -85,6 +85,8 @@ var _auto_fire_touch_set := false
 var _capture_grace := 0.0
 var _start_wave := 1
 var _gallery := false
+const DestroyerIntro := preload("res://fx/destroyer_intro.gd")
+var _intro: DestroyerIntro
 var _overlay: Control
 var _center: CenterContainer
 var _shade := ShaderMaterial.new()
@@ -213,6 +215,14 @@ func _setup_input() -> void:
 			InputMap.action_add_event(action, ev)
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _intro != null and state == State.PLAYING:
+		if event is InputEventKey and event.pressed and not event.echo:
+			if event.physical_keycode == KEY_P:
+				_back_to_title()
+			elif event.keycode == KEY_ESCAPE:
+				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+				_pause()
+		return
 	if GameState.autopilot:
 		return
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
@@ -355,6 +365,14 @@ func _process(delta: float) -> void:
 	hurt_vignette = maxf(hurt_vignette - delta * 2.0, 0.0)
 	_banner_t = maxf(_banner_t - delta, 0.0)
 	_banner.modulate.a = clampf(_banner_t, 0.0, 1.0)
+	if _intro != null:
+		if state == State.PLAYING and _intro.is_node_ready() and _intro.advance(delta,camera):
+			var boss := _intro.get_parent() as DestroyerBoss
+			_end_intro()
+			GameState.running = true
+			boss.announce()
+			_show_banner("LE DESTRUCTEUR D'UNIVERS", 2.0)
+		return
 	if state == State.TITLE:
 		camera.yaw += delta * 0.12   # lent tour d'horizon autour du mech
 	if state != State.PLAYING or not GameState.running:
@@ -632,12 +650,32 @@ func _start_game(mode := "waves") -> void:
 			_show_banner("ENTRAÎNEMENT : LE CRISTAL", 2.0)
 		_:
 			GameState.wave = GameState.FINAL_WAVE
-			waves.start_destroyer(mode == "destroyer_final")
-			_show_banner("LE DESTRUCTEUR D'UNIVERS", 2.0)
+			GameState.running = false
+			var boss := waves.start_destroyer(mode == "destroyer_final")
+			boss.cinematic = true
+			_intro = DestroyerIntro.new()
+			boss.add_child(_intro)
+			boss.ready.connect(_intro.advance.bind(0.0, camera), CONNECT_ONE_SHOT)
+			village.hide()
+			mech.hide()
+			hud.hide()
+			_banner_t = 0
+
+func _end_intro() -> void:
+	if _intro == null:
+		return
+	_intro.hide()
+	_intro.queue_free()
+	_intro = null
+	village.show()
+	mech.show()
+	hud.show()
+	camera.follow(0.0)
 
 ## Vide le monde de tout ce qui n'est ni le village, ni le mech, ni les
 ## systèmes : ennemis, boss, projectiles, attaques, effets, objets.
 func _clear_transients() -> void:
+	_end_intro()
 	for child in get_children():
 		if child is Enemy or child is Bullet or child is EnemyProjectile or child is ShockwaveRing \
 				or child is FloatText or child is CPUParticles3D or child is Telegraph \
@@ -792,7 +830,7 @@ func _resume_or_start() -> void:
 			_back_to_title()
 		State.PAUSED:
 			state = State.PLAYING
-			GameState.running = not dialogue.is_open()
+			GameState.running = _intro == null and not dialogue.is_open()
 			_overlay.visible = false
 			_capture_mouse()
 
