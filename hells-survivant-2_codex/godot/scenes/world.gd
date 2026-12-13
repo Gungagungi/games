@@ -67,7 +67,9 @@ var _spawn_queue: Array[Enemy] = []
 var entities: Node2D
 ## Télégraphes et flaques au sol des attaques de boss, sous les créatures.
 var ground_layer: Node2D
-var fx_layer: Node2D
+var fx_layer: Fx.Layer
+var _last_kill_frame := -1
+var _last_hit_frame := -1
 var _camera: Camera2D
 var _acc := 0.0
 const Rift = preload("res://scenes/nightmare_rift.gd")
@@ -105,7 +107,7 @@ func _ready() -> void:
 	entities = Node2D.new()
 	entities.y_sort_enabled = true
 	add_child(entities)
-	fx_layer = Node2D.new()
+	fx_layer = Fx.Layer.new()
 	fx_layer.z_index = 10
 	add_child(fx_layer)
 	# Hors de `fx_layer`, que `clear_run` vide à chaque partie.
@@ -234,6 +236,7 @@ func clear_run() -> void:
 	if eye != null:
 		eye.queue_free()
 		eye = null
+	fx_layer.idle.clear()
 	for layer in [fx_layer, ground_layer]:
 		for c: Node in layer.get_children():
 			c.queue_free()
@@ -673,19 +676,24 @@ func damage_enemy(e: Enemy, amount: float) -> void:
 	Fx.sparks(fx_layer, e.position, e.glow)
 	if e.hp <= 0.0:
 		_kill_enemy(e)
-	else:
+	elif _last_hit_frame != Engine.get_process_frames():
+		_last_hit_frame = Engine.get_process_frames()
 		Audio.sfx("hit_enemy")
 
 func _kill_enemy(e: Enemy) -> void:
 	enemies.erase(e)
 	Save.gold += e.gold_value
 	Game.run_gold += e.gold_value
-	Save.write()
+	# Un coup de zone peut tuer tout un groupe. Créditer chaque victime,
+	# puis écrire le total une fois les dégâts de la frame résolus.
+	if _last_kill_frame != Engine.get_process_frames():
+		_last_kill_frame = Engine.get_process_frames()
+		Save.write.call_deferred()
+		Audio.sfx("enemy_death")
+		Audio.sfx("gold")
 	Fx.float_text(fx_layer, e.position, "+%d or" % e.gold_value, Color("#ffd23c"))
 	Fx.gold_pop(fx_layer, e.position)
 	Fx.puff(fx_layer, e.position, e.glow, e.sprite_scale)
-	Audio.sfx("enemy_death")
-	Audio.sfx("gold")
 	# La Créature, en Chaos, ne se dissout pas tout de suite : elle joue sa mort
 	# et lâche l'Œil corrompu (pas dans le Conclave, où elle est invulnérable).
 	var dramatic := e.is_final and Nightmare.handles(e) and not Game.boss_rush

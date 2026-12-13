@@ -139,12 +139,34 @@ static func trail(color: Color) -> CPUParticles2D:
 	p.scale_amount_max = 3.0
 	return p
 
-static func _burst(parent: Node, pos: Vector2, amount: int, lifetime: float, from: Color, to: Color, speed: float, size: float) -> void:
-	var p := _emitter(amount, lifetime, from, to)
-	p.one_shot = true
-	p.explosiveness = 1.0
-	p.spread = 180.0
-	p.gravity = Vector2(0, -20)
+## Réutiliser les émetteurs terminés sans limiter les effets simultanés.
+class Layer extends Node2D:
+	var idle: Array[CPUParticles2D] = []
+
+	func recycle(p: CPUParticles2D) -> void:
+		if p.is_queued_for_deletion():
+			return
+		if idle.size() < 24:
+			idle.append(p)
+		else:
+			p.queue_free()
+
+static func _burst(parent: Layer, pos: Vector2, amount: int, lifetime: float, from: Color, to: Color, speed: float, size: float) -> void:
+	var p: CPUParticles2D
+	if parent.idle.is_empty():
+		p = _emitter(amount, lifetime, from, to)
+		p.one_shot = true
+		p.explosiveness = 1.0
+		p.spread = 180.0
+		p.gravity = Vector2(0, -20)
+		p.finished.connect(parent.recycle.bind(p))
+		parent.add_child(p)
+	else:
+		p = parent.idle.pop_back()
+		p.amount = maxi(1, amount)
+		p.lifetime = lifetime
+		p.color_ramp.set_color(0, from)
+		p.color_ramp.set_color(1, to)
 	p.initial_velocity_min = speed * 0.4
 	p.initial_velocity_max = speed
 	p.damping_min = speed * 0.8
@@ -152,14 +174,12 @@ static func _burst(parent: Node, pos: Vector2, amount: int, lifetime: float, fro
 	p.scale_amount_min = size
 	p.scale_amount_max = size * 2.0
 	p.position = pos
-	p.emitting = true
-	p.finished.connect(p.queue_free)
-	parent.add_child(p)
+	p.restart()
 
-static func puff(parent: Node, pos: Vector2, color: Color, s: float) -> void:
+static func puff(parent: Layer, pos: Vector2, color: Color, s: float) -> void:
 	_burst(parent, pos, int(20 * s), 0.7, color, Color(0.05, 0.05, 0.05, 0), 90.0 * s, 2.0 * s)
 
-static func sparks(parent: Node, pos: Vector2, color: Color) -> void:
+static func sparks(parent: Layer, pos: Vector2, color: Color) -> void:
 	_burst(parent, pos, 8, 0.25, Color.WHITE, Color(color, 0), 140.0, 1.5)
 
 static func float_text(parent: Node, pos: Vector2, text: String, color: Color, big := false) -> void:
