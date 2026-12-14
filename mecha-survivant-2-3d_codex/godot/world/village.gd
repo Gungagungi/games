@@ -39,6 +39,10 @@ var _prop := PackedInt32Array()
 var _height := PackedFloat32Array()   ## hauteur de ce qui occupe la case
 var _hit_r := PackedFloat32Array()    ## rayon touché par les tirs (0 = case entière)
 var _reach := PackedByteArray()
+const FLOW_BATCH := 1024
+const NEIGHBORS := [1, -1, COLS, -COLS]
+var _pending := Search.new()
+var _sync := Search.new()
 var _dist := PackedInt32Array()
 var _flow_origin := Vector2i(-1, -1)
 ## Second champ, vers une cible quelconque : le pilote automatique s'en sert
@@ -217,9 +221,6 @@ func spawn_point(around: Vector2, cam: Camera3D) -> Vector2:
 ## droit en vue directe et de près, sinon vers la case voisine la plus proche
 ## selon le champ de distances. Reprise de la v2.
 func flow_dir(pos: Vector2, target: Vector2) -> Vector2:
-	if cell_of(target) != _flow_origin:
-		_flow_origin = cell_of(target)
-		_bfs(_flow_origin, _dist)
 	return _descend(_dist, pos, target)
 
 ## Même chose vers une cible quelconque, sur un second champ (pilote auto).
@@ -259,38 +260,63 @@ func _line_clear_ground(a: Vector2, b: Vector2) -> bool:
 			return false
 	return true
 
+## Une tranche par image, quel que soit le nombre d'ennemis. Finir le
+## parcours même pendant un dash, puis prendre la dernière cible connue.
+func update_flow(target: Vector2) -> void:
+	if _pending.head == _pending.tail:
+		var cell := cell_of(target)
+		if cell == _flow_origin or not inside(cell):
+			return
+		_pending.start(cell, _pending.field)
+	_pending.advance(_kind, FLOW_BATCH)
+	if _pending.head == _pending.tail:
+		var previous := _dist
+		_dist = _pending.field
+		_pending.field = previous
+		_flow_origin = _pending.origin
+
 func _bfs(origin: Vector2i, field: PackedInt32Array) -> void:
-	field.fill(-1)
 	if not inside(origin):
+		field.fill(-1)
 		return
+	_sync.start(origin, field)
+	_sync.advance(_kind, COLS * ROWS)
+
+class Search:
 	var queue := PackedInt32Array()
-	queue.resize(COLS * ROWS)
+	var field := PackedInt32Array()
+	var origin: Vector2i
 	var head := 0
 	var tail := 0
-	field[idx(origin)] = 0
-	queue[tail] = idx(origin)
-	tail += 1
-	while head < tail:
-		var i := queue[head]
-		head += 1
-		var x := i % COLS
-		@warning_ignore("integer_division")
-		var y := i / COLS
-		var nd := field[i] + 1
-		for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-			var nx := x + d.x
-			var ny := y + d.y
-			if nx < 0 or ny < 0 or nx >= COLS or ny >= ROWS:
-				continue
-			var ni := ny * COLS + nx
-			if field[ni] >= 0:
-				continue
-			var k := _kind[ni]
-			if k == WALL or k == BLOCK:
-				continue
-			field[ni] = nd
-			queue[tail] = ni
-			tail += 1
+
+	func start(cell: Vector2i, distances: PackedInt32Array) -> void:
+		origin = cell
+		field = distances
+		field.resize(COLS * ROWS)
+		field.fill(-1)
+		queue.resize(COLS * ROWS)
+		head = 0
+		tail = 1
+		queue[0] = cell.y * COLS + cell.x
+		field[queue[0]] = 0
+
+	func advance(kinds: PackedByteArray, limit: int) -> void:
+		var stop := head + limit
+		while head < tail and head < stop:
+			var i := queue[head]
+			head += 1
+			var nd := field[i] + 1
+			# L'enceinte est toujours fermée. Seule l'origine peut
+			# exceptionnellement être sur le bord.
+			for offset: int in NEIGHBORS:
+				var ni := i + offset
+				if head == 1 and (ni < 0 or ni >= COLS * ROWS):
+					continue
+				if field[ni] >= 0 or kinds[ni] == WALL or kinds[ni] == BLOCK:
+					continue
+				field[ni] = nd
+				queue[tail] = ni
+				tail += 1
 
 # --- génération (reprise de la v2) ---------------------------------------
 
@@ -527,7 +553,8 @@ func _compute_reach() -> void:
 	for i in COLS * ROWS:
 		if _dist[i] >= 0:
 			_reach[i] = 1
-	_flow_origin = Vector2i(-1, -1)
+	_flow_origin = _center
+	_pending.head = _pending.tail
 
 # --- volumes 3D ------------------------------------------------------------
 

@@ -459,6 +459,7 @@ func _process(delta: float) -> void:
 	var moved := village.move_circle(Vector2(mech.position.x, mech.position.z),
 		Vector2(motion.x, motion.z), Mech.RADIUS)
 	mech.position = Vector3(moved.x, 0.0, moved.y)
+	village.update_flow(moved)
 
 	if escape_ray != null:
 		var target := escape_ray.position
