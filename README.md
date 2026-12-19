@@ -6,6 +6,7 @@ Collection de petits jeux navigateur — un dossier par jeu. Tous sont en HTML/C
 
 | Jeu | Lancer | Description |
 | --- | --- | --- |
+| **Arcade Lab** | [Démos](arcade-lab/index.html) | Course 2D (PixiJS), rebonds (Matter.js) et vol 3D (Three.js). |
 | **Pong** | [`pong/index.html`](pong/index.html) | Le classique, en solo contre l'ordinateur ou à deux en local. |
 | **Le Siège** | [`siege-trebuchet/index.html`](siege-trebuchet/index.html) | Simulateur de trébuchet pour enfants (9 ans et plus) : contrepoids, bras, angle et projectile à régler pour faire tomber les drapeaux de trois châteaux. Après chaque tir, une explication relie le réglage changé au résultat. Bac à sable avec distance, vent et gravité (Terre, Mars, Lune). Étoiles conservées en `localStorage`. |
 | **Mecha Survivant** | [`mecha-survivant/index.html`](mecha-survivant/index.html) | Survie/roguelite en Canvas 2D : vagues d'ennemis (morts-vivants, créatures de l'ombre, mobs de feu), un pouvoir à choisir entre chaque vague, un boss toutes les 5 vagues. |

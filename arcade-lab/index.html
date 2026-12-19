@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arcade Lab · Démos jouables</title>
+<link rel="stylesheet" href="style.css">
+<header><div>
+<h1><svg viewBox="0 0 13 10" fill="currentColor"><path fill-rule="evenodd" d="M2 0h1v1H2zm8 0h1v1h-1zM3 1h1v1H3zm6 0h1v1H9zM3 2h7v1h2v2h1v3h-1V6h-1v2H2V6H1v2H0V5h1V3h2zm0 2v2h2V4zm5 0v2h2V4zM2 9h3v1H2zm6 0h3v1H8z"/></svg>Arcade<span>Lab</span></h1>
+<a href="../index.html">← &nbsp; Tous les jeux</a></div></header>
+<main>
+<nav aria-label="Choisir une technologie">
+<button><svg viewBox="0 0 24 24"><path d="m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>PixiJS <small>2D</small></button>
+<button><svg viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10"/></svg>Three.js <small>3D</small></button>
+<button><svg viewBox="0 0 24 24"><circle cx="7" cy="7" r="4"/><path d="m16 9 6 6-6 6-6-6zM2 21h7"/></svg>Matter.js <small>Physique</small></button>
+</nav>
+<section id="stage">
+<div id="screen"></div>
+<div id="cover">
+<label></label><h2></h2><p></p>
+<button id="play"></button>
+</div>
+<output hidden></output>
+<aside>
+<button id="pause" aria-label="Pause" hidden>Ⅱ</button>
+<button id="sound" aria-label="Activer le son"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path id="waves" d="m16 10 5 5m0-5-5 5"/></svg></button>
+<button id="full" aria-label="Plein écran"><svg viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg></button>
+</aside>
+</section>
+<footer><div><kbd>←</kbd> <kbd>→</kbd> <span id="controls"></span></div><div><kbd>P</kbd> Pause</div></footer>
+<article><div><label>Technologie</label><h3></h3><a id="docs" target="_blank" rel="noopener">Documentation ↗</a></div>
+<div><label>Points forts</label><p></p></div><div><label>Pour quel projet ?</label><p></p></div></article>
+</main>
+<script src="vendor/pixi.min.js"></script><script src="vendor/three.min.js"></script><script src="vendor/matter.min.js"></script>
+<script src="rush.js"></script><script src="games.js"></script><script src="game.js"></script>
+</html>
