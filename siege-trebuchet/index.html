@@ -11,8 +11,9 @@
 
 <!-- Écran d'accueil : choix du château -->
 <section id="menu" class="screen">
+  <div class="hero"><div class="ribbon">L’atelier du trébuchet</div>
   <h1>Le Siège</h1>
-  <p class="tagline">Règle ton trébuchet, observe ce qui change, et fais tomber les drapeaux du château !</p>
+  <p class="tagline">Fais tomber les drapeaux grâce aux lois de la physique !</p></div>
   <div id="levelList" class="level-list"></div>
   <a class="back-link" href="../">← Tous les jeux</a>
 </section>
@@ -43,11 +44,16 @@
     </div>
   </div>
 
+  <div class="instruments">
+    <strong id="prediction"></strong>
+    <label><input id="preview" type="checkbox" checked> Trajectoire sans obstacle</label>
+    <label><input id="slow" type="checkbox"> Ralenti ×3</label>
+  </div>
   <div class="panel">
     <div class="controls">
       <label class="ctrl">
         <span class="ctrl-name">Contrepoids</span>
-        <input id="weight" type="range" min="1" max="10" step="1" value="5">
+        <input id="weight" type="range" min="1" max="30" step="1" value="5">
         <span id="weightVal" class="ctrl-val"></span>
       </label>
       <label class="ctrl">
@@ -65,6 +71,12 @@
         <div id="ammoList" class="ammo-list"></div>
       </div>
 
+      <div class="balance">
+        <b>Qui fait basculer le bras ?</b>
+        <div class="meter"><div id="effort"></div></div>
+        <div class="legend"><span>Contrepoids</span><span>Bras et charge</span></div>
+        <div id="leverTip"></div>
+      </div>
       <!-- Réglages réservés au bac à sable -->
       <div id="sandboxCtrls" class="sandbox-ctrls hidden">
         <label class="ctrl">
@@ -82,7 +94,7 @@
           <div id="worldList" class="ammo-list"></div>
         </div>
         <div class="ctrl ctrl-row">
-          <label class="check"><input id="preview" type="checkbox"> Montrer la trajectoire prévue</label>
+
           <button id="rebuildBtn" class="small-btn" type="button">Reconstruire le château</button>
         </div>
       </div>
@@ -93,10 +105,15 @@
       <div id="lastShot" class="last-shot">Pas encore de tir.</div>
       <div class="tip">
         <div class="tip-title">Pourquoi ?</div>
-        <div id="tipText" class="tip-text"></div>
+        <div id="tipText" aria-live="polite" class="tip-text"></div>
       </div>
     </div>
   </div>
+  <details><summary>Comment fonctionne le trébuchet ?</summary>
+  <p>Imagine une balançoire à bascule. En tombant, le contrepoids soulève l’autre bout du bras. Plus tu places une charge loin du pivot, plus elle fait tourner la balançoire.</p>
+  <p><b>À toi de jouer !</b> Garde la même pierre et ajoute un sac. Regarde sa vitesse en mètres par seconde (m/s) et son énergie en joules (J). Si sa vitesse double, son énergie de mouvement est multipliée par quatre !</p>
+  <p>Dans ce modèle, la charge est au bout d’un bras rigide. Une vraie fronde peut se déployer et donner encore plus de vitesse. Les tailles des projectiles sont exagérées et les murs se cassent selon des règles de jeu.</p>
+  </details>
 </section>
 
 <script src="game.js"></script>

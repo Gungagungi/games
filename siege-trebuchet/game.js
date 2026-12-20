@@ -22,15 +22,15 @@ const BLOCK = 2;            // côté d'un bloc du château, m
 const START_ANGLE = 215;    // angle de repos du grand bras (vers l'arrière, en bas), degrés
 
 const AMMO = {
-  stone:  { name: "Pierre",  mass: 10, radius: 0.35, color: "#8d8a84", article: "une pierre" },
-  ball:   { name: "Boulet",  mass: 25, radius: 0.32, color: "#2f3236", article: "un boulet" },
-  barrel: { name: "Tonneau", mass: 40, radius: 0.55, color: "#8a5a2b", article: "un tonneau", splash: true },
+  stone:  { name: "Pierre",  mass: 10, area: 0.016, radius: 0.35, color: "#8d8a84", article: "une pierre" },
+  ball:   { name: "Boulet",  mass: 25, area: 0.012, radius: 0.32, color: "#2f3236", article: "un boulet" },
+  barrel: { name: "Tonneau", mass: 40, area: 0.2, radius: 0.55, color: "#8a5a2b", article: "un tonneau", splash: true },
 };
 
 // windFactor : la force du vent dépend de l'air. Sur la Lune il n'y en a pas.
 const WORLDS = {
   earth: { name: "Terre", g: 9.81, windFactor: 1,   sky: ["#7ec4ef", "#d4eefb"], grass: "#6fb04a" },
-  mars:  { name: "Mars",  g: 3.71, windFactor: 0.3, sky: ["#d98a5f", "#f3c9a3"], grass: "#b5643a" },
+  mars:  { name: "Mars",  g: 3.71, windFactor: 0.016, sky: ["#d98a5f", "#f3c9a3"], grass: "#b5643a" },
   moon:  { name: "Lune",  g: 1.62, windFactor: 0,   sky: ["#0d1026", "#2a2f55"], grass: "#9b9b9b" },
 };
 
@@ -55,7 +55,7 @@ const LEVELS = [
       "wwwww",
     ],
     guards: [2, 3],
-    intro: "Bienvenue, ingénieur ! Fais tomber les 2 drapeaux. Règle le trébuchet avec les curseurs puis appuie sur TIRER. Change un seul réglage à la fois pour comprendre ce qu'il fait !",
+    intro: "Défi du levier ! Tire une première fois, puis ajoute un seul sac. La pierre partira-t-elle plus vite ? Compare les deux traces et fais tomber les deux drapeaux.",
   },
   {
     name: "Le château du Baron",
@@ -71,7 +71,7 @@ const LEVELS = [
       "sssssss",
     ],
     guards: [2, 4],
-    intro: "Ce château est plus loin et en pierre, plus solide que le bois. Le vent souffle dans ton dos : il va pousser tes projectiles.",
+    intro: "Ce château est plus loin et en pierre, plus solide que le bois. Le vent souffle dans ton dos : il réduit le freinage de l’air.",
   },
   {
     name: "La forteresse de la colline",
@@ -87,7 +87,7 @@ const LEVELS = [
       "tssssst",
     ],
     guards: [1, 5],
-    intro: "La forteresse est loin, en hauteur, et le vent souffle de face. Il va falloir un trébuchet très puissant… et réfléchir au projectile : le vent pousse moins les objets lourds.",
+    intro: "La forteresse est loin, en hauteur, et le vent souffle de face. Il va falloir un trébuchet très puissant… et réfléchir au projectile : le tonneau est large et l’air le freine beaucoup.",
   },
 ];
 
@@ -125,12 +125,12 @@ const game = {
   castleX: 0,
   baseY: 0,
   view: { minX: -10, maxX: 60, scale: 10 },
-  previewOn: false,
+  previewOn: true,
   fireRequested: false,
   winShown: false,
 };
 
-const trebuchet = { armAngle: START_ANGLE, swingDelta: 0, swingDuration: 1, released: false };
+const trebuchet = { armAngle: START_ANGLE, swingDelta: 0, omega: 0, released: false };
 let projectile = null;
 let blocks = [];
 let grid = new Map();
@@ -146,28 +146,32 @@ let clouds = [];
 // Physique du trébuchet
 // ---------------------------------------------------------------------------
 
-function pivotHeight(arm) { return 0.55 * arm + 0.5; }
+function pivotHeight(arm) { return 0.58 * arm + 0.65; }
 
-// Le bras bascule seulement si le contrepoids pèse plus lourd (en couple) que le
-// grand bras et le projectile réunis.
-function canSwing(p) {
-  const M = p.weight * SACK_KG;
-  const m = AMMO[p.ammo].mass;
-  const counter = M * SHORT_ARM;
-  const resist = m * p.arm + BEAM_KG_PER_M * p.arm * p.arm / 2;
-  return counter > resist;
+// Levier rigide, contrepoids ponctuel et poutre uniforme des deux côtés.
+// Le moment statique détermine le sens du départ. Le moment d'inertie
+// détermine ensuite l'accélération angulaire.
+const rad = Math.PI / 180;
+function moments(p) {
+  const M = p.weight * SACK_KG, m = AMMO[p.ammo].mass;
+  const L = p.arm, l = SHORT_ARM;
+  return { drive: M*l, load: m*L + BEAM_KG_PER_M*(L*L-l*l)/2 };
 }
 
-// Conservation de l'énergie : le contrepoids tombe de 2 × petit bras, et son
-// énergie se partage entre le projectile, le contrepoids (qui bouge r fois
-// moins vite que le bout du bras) et le bras lui-même.
+function lever(p) {
+  const { drive, load } = moments(p);
+  const M = p.weight * SACK_KG, m = AMMO[p.ammo].mass;
+  const L = p.arm, l = SHORT_ARM;
+  const inertia = M*l*l + m*L*L + BEAM_KG_PER_M*(L**3+l**3)/3;
+  return (drive - load) / inertia;
+}
+
+function canSwing(p) { return lever(p) > 0; }
+
+// Perte nette d'énergie potentielle = énergie de rotation au lâcher.
 function launchSpeed(p, g) {
-  const M = p.weight * SACK_KG;
-  const m = AMMO[p.ammo].mass;
-  const r = p.arm / SHORT_ARM;
-  const drop = 2 * SHORT_ARM;
-  const denom = m + M / (r * r) + BEAM_KG_PER_M * p.arm / 3;
-  return Math.sqrt(2 * M * g * drop / denom);
+  const rise = Math.cos(p.angle * rad) - Math.sin(START_ANGLE * rad);
+  return p.arm * Math.sqrt(2 * g * rise * Math.max(0, lever(p)));
 }
 
 function releaseState(p, g) {
@@ -183,9 +187,18 @@ function releaseState(p, g) {
   };
 }
 
-function windAccel(mass) {
-  // le vent pousse plus fort les projectiles légers
-  return game.wind * 6 * WORLDS[game.world].windFactor / mass;
+// Traînée quadratique dans l'air en mouvement. Cd × surface en m².
+// Les projectiles dessinés sont grossis pour rester visibles.
+function advance(p, h) {
+  const world = WORLDS[game.world];
+  const u = p.vx - game.wind;
+  const drag = 0.5 * 1.225 * world.windFactor * p.ammo.area *
+    Math.hypot(u, p.vy) / p.ammo.mass;
+  const ax = -drag * u, ay = -world.g - drag * p.vy;
+  p.x += h * (p.vx + ax*h/2);
+  p.y += h * (p.vy + ay*h/2);
+  p.vx += ax*h;
+  p.vy += ay*h;
 }
 
 // ---------------------------------------------------------------------------
@@ -445,9 +458,8 @@ function fire() {
   const v = launchSpeed(game.shotParams, g);
   const releaseAngle = game.shotParams.angle + 90;
   trebuchet.swingDelta = START_ANGLE - releaseAngle;
-  // le bras accélère depuis l'arrêt : sa vitesse angulaire au lâcher vaut v / L
-  const omega = v / game.shotParams.arm;
-  trebuchet.swingDuration = 2 * (trebuchet.swingDelta * Math.PI / 180) / omega;
+  trebuchet.omega = 0;
+  trebuchet.acceleration = g * lever(game.shotParams);
   trebuchet.released = false;
   game.shotResult.speed = v;
   game.phase = "swing";
@@ -470,10 +482,7 @@ function updateProjectile(dt) {
   const h = dt / steps;
   for (let i = 0; i < steps && projectile.alive; i++) {
     const p = projectile;
-    p.vx += windAccel(p.ammo.mass) * h;
-    p.vy -= g * h;
-    p.x += p.vx * h;
-    p.y += p.vy * h;
+    advance(p, h);
     p.t += h;
     p.rot += h * 6;
     collideBlocks(p);
@@ -618,23 +627,11 @@ function explain(rec, prev) {
   if (p.weight !== pp.weight) changes.push(p.weight > pp.weight
     ? "Tu as ajouté du contrepoids : il tombe avec plus de force, le bras tourne plus vite, et le projectile part plus vite."
     : "Tu as enlevé du contrepoids : moins de force qui tombe, donc le projectile part moins vite.");
-  if (p.arm !== pp.arm) changes.push(p.arm > pp.arm
-    ? "Tu as allongé le bras : comme une grande cuillère, son bout va plus vite. Mais un bras long est aussi plus lourd à faire basculer !"
-    : "Tu as raccourci le bras : il bascule plus facilement, mais son bout va moins vite.");
-  if (p.angle !== pp.angle) {
-    const closer = Math.abs(p.angle - 45) < Math.abs(pp.angle - 45);
-    changes.push(closer
-      ? "Tu t'es rapproché de 45° : sans vent, c'est l'angle qui envoie le plus loin."
-      : p.angle > pp.angle
-        ? "Angle plus haut : le projectile monte haut et reste longtemps en l'air, mais il avance moins. Pratique pour passer par-dessus un mur !"
-        : "Angle plus bas : le projectile file plus droit, mais il retombe plus vite.");
-  }
-  if (p.ammo !== pp.ammo) changes.push(ammo.mass > AMMO[pp.ammo].mass
-    ? `${ammo.name} plus lourd : le trébuchet le lance moins vite, mais il frappe plus fort et le vent le pousse moins.`
-    : `${ammo.name} plus léger : il part plus vite, mais il frappe moins fort et le vent le pousse davantage.`);
+  if (p.arm !== pp.arm) changes.push("Un bras long parcourt plus de chemin à chaque tour, mais il est aussi plus difficile à accélérer. Compare les vitesses de départ !");
+  if (p.angle !== pp.angle) changes.push("À 45°, on va le plus loin si on part et arrive à la même hauteur, à vitesse fixe et sans air. Ici, le lâcher change aussi la hauteur et la vitesse !");
+  if (p.ammo !== pp.ammo) changes.push("Une charge lourde ralentit le bras. En vol, un objet large comme le tonneau freine beaucoup dans l’air.");
   if (rec.world !== prev.world) changes.push(worldText(rec, prev));
-  if (rec.wind !== prev.wind) changes.push("Le vent a changé : vent dans le dos, le projectile va plus loin ; vent de face, il retombe plus court. Les projectiles légers sont les plus poussés.");
-
+  if (rec.wind !== prev.wind && rec.world !== "moon") changes.push("Avec le vent de face, l’air freine davantage le projectile. Essaie avec le tonneau, qui présente une grande surface.");
   let text;
   if (changes.length === 0) {
     text = "Mêmes réglages qu'avant : le projectile suit exactement le même chemin. Une simulation, c'est prévisible !";
@@ -658,7 +655,7 @@ function worldText(rec, prev) {
   const g = WORLDS[rec.world].g, pg = WORLDS[prev.world].g;
   const name = WORLDS[rec.world].name;
   const more = g < pg ? "moins" : "plus";
-  let t = `Sur ${name === "Terre" ? "la Terre" : name === "Lune" ? "la Lune" : "Mars"}, la gravité tire ${more} fort. Le contrepoids tombe ${more} fort, donc le projectile part ${g < pg ? "moins" : "plus"} vite… mais il retombe aussi ${more} vite ! Résultat : sans vent, il arrive au même endroit. Il vole juste ${g < pg ? "plus" : "moins"} longtemps.`;
+  let t = `Sur ${name === "Terre" ? "la Terre" : name === "Lune" ? "la Lune" : "Mars"}, la gravité tire ${more} fort. Le contrepoids tombe ${more} fort, donc le projectile part ${g < pg ? "moins" : "plus"} vite… mais il retombe aussi ${more} vite ! Sans air, ces deux effets se compensent pour la portée. Dans l’air, il faut aussi compter le freinage. Le projectile vole généralement ${g < pg ? "plus" : "moins"} longtemps.`;
   if (rec.world === "moon") t += " Et sur la Lune, il n'y a pas d'air, donc pas de vent !";
   return t;
 }
@@ -675,8 +672,8 @@ function outcomeText(res) {
 function firstAdvice(res) {
   if (res.hit) return "Garde ces réglages ou change-en un seul pour voir ce qu'il fait.";
   if (res.distance !== null && res.distance < game.castleX)
-    return "Pour aller plus loin : plus de contrepoids, un bras plus long, ou un angle plus proche de 45°.";
-  return "Pour aller moins loin : moins de contrepoids, un bras plus court, ou un angle plus éloigné de 45°.";
+    return "Pour aller plus loin : essaie un sac de plus et observe la vitesse.";
+  return "Pour aller moins loin : essaie un sac de moins.";
 }
 
 // ---------------------------------------------------------------------------
@@ -696,9 +693,14 @@ function update(dt) {
   }
 
   if (game.phase === "swing") {
-    const t = Math.min(1, game.phaseTime / trebuchet.swingDuration);
-    trebuchet.armAngle = START_ANGLE - trebuchet.swingDelta * t * t;
-    if (t >= 1 && !trebuchet.released) {
+    const end = START_ANGLE - trebuchet.swingDelta;
+    for (let i = 0; i < 12; i++) {
+      const h = dt / 12;
+      trebuchet.omega -= h * trebuchet.acceleration * Math.cos(trebuchet.armAngle * rad);
+      trebuchet.armAngle -= h * trebuchet.omega / rad;
+    }
+    if (trebuchet.armAngle <= end) {
+      trebuchet.armAngle = end;
       releaseProjectile();
       game.phase = "flight";
       game.phaseTime = 0;
@@ -730,7 +732,19 @@ function update(dt) {
 const sx = x => (x - game.view.minX) * game.view.scale;
 const sy = y => GROUND_PX - y * game.view.scale;
 
+const valley = new Image();
+valley.src = "vallee.webp";
+canvas.width = W * 2;
+canvas.height = H * 2;
+ctx.scale(2, 2);
+
 function draw() {
+  // Dézoomer ensemble les deux axes pour garder le sommet du vol à l’écran.
+  const shot = releaseState(params, WORLDS[game.world].g);
+  const apex = shot.y + shot.vy**2 / (2 * WORLDS[game.world].g);
+  const width = game.castleX + game.level.map[0].length * BLOCK + 26;
+  game.view.scale = Math.min(W / width, (GROUND_PX - 40) / apex);
+  game.view.maxX = game.view.minX + W / game.view.scale;
   const world = WORLDS[game.world];
   const sky = ctx.createLinearGradient(0, 0, 0, H);
   sky.addColorStop(0, world.sky[0]);
@@ -738,7 +752,11 @@ function draw() {
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, W, H);
 
-  drawBackdrop(world);
+  if (game.world === "earth" && valley.naturalWidth) {
+    ctx.drawImage(valley, 0, 0, W, H);
+    ctx.fillStyle = "#fff6ce28";
+    ctx.fillRect(0, 0, W, H);
+  } else drawBackdrop(world);
   drawTerrain(world);
   drawRuler();
   drawPreview();
@@ -799,8 +817,10 @@ function drawTerrain(world) {
   }
   ctx.lineTo(W, H);
   ctx.fill();
-  ctx.fillStyle = "rgba(0,0,0,0.12)";
+  ctx.fillStyle = "#183836dd";
   ctx.fillRect(0, GROUND_PX + 14, W, H);
+  ctx.fillStyle = "#ffe6ac";
+  ctx.fillRect(0, GROUND_PX + 14, W, 1);
 }
 
 function drawRuler() {
@@ -808,7 +828,7 @@ function drawRuler() {
   ctx.textAlign = "center";
   for (let m = 0; m <= game.view.maxX; m += 10) {
     const x = sx(m);
-    ctx.fillStyle = "rgba(0,0,0,0.35)";
+    ctx.fillStyle = "#fff8";
     ctx.fillRect(x - 1, GROUND_PX + 16, 2, m % 20 === 0 ? 8 : 5);
     if (m % 20 === 0) {
       ctx.fillStyle = "rgba(255,255,255,0.9)";
@@ -851,15 +871,14 @@ function drawPreview() {
   const g = WORLDS[game.world].g;
   const s = releaseState(params, g);
   const pts = [{ x: s.x, y: s.y }];
-  let { x, y, vx, vy } = s;
-  const ax = windAccel(AMMO[params.ammo].mass);
+  s.ammo = AMMO[params.ammo];
   for (let i = 0; i < 3000; i++) {
-    const h = 0.02;
-    vx += ax * h; vy -= g * h; x += vx * h; y += vy * h;
-    if (i % 3 === 0) pts.push({ x, y });
-    if (y < groundAt(x) || x > game.view.maxX + 40) break;
+    advance(s, 0.01);
+    if (i % 4 === 0) pts.push({ x:s.x, y:s.y });
+    if (s.y - s.ammo.radius <= groundAt(s.x) || s.x > game.view.maxX) break;
   }
-  drawPath(pts, "rgba(255,220,80,0.9)", 2, [2, 6]);
+  drawPath(pts, "#163952aa", 5, []);
+  drawPath(pts, "#ffef91", 3, [5, 6]);
 }
 
 function drawCastle() {
@@ -868,7 +887,11 @@ function drawCastle() {
     const m = MATERIALS[b.mat];
     const x = sx(blockX(b)), y = sy(b.y + BLOCK);
     const size = BLOCK * s;
-    ctx.fillStyle = m.fill;
+    const shade = ctx.createLinearGradient(x,y,x+size,y+size);
+    shade.addColorStop(0, b.mat === "w" ? "#ffcd77" : "#fff3d4");
+    shade.addColorStop(.38, m.fill);
+    shade.addColorStop(1, m.line);
+    ctx.fillStyle = shade;
     ctx.fillRect(x, y, size, size);
     ctx.strokeStyle = m.line;
     ctx.lineWidth = 1.5;
@@ -964,12 +987,22 @@ function drawTrebuchet() {
   const px = sx(0), py = sy(hp);
   const baseHalf = hp * 0.55;
 
+  ctx.save();
+  ctx.fillStyle = "#18251570";
+  ctx.beginPath();
+  ctx.ellipse(px, sy(0), (baseHalf + 1.4)*s, 4, 0, 0, 2*Math.PI);
+  ctx.fill();
+  ctx.shadowColor = "#211610";
+  ctx.shadowBlur = 3;
+  ctx.shadowOffsetY = 2;
   // socle et roues
   ctx.fillStyle = "#6e4520";
   ctx.fillRect(sx(-baseHalf - 0.6), sy(1.1), (baseHalf * 2 + 1.2) * s, 0.5 * s);
-  ctx.fillStyle = "#4a2e14";
   for (const wx of [-baseHalf, baseHalf]) {
-    ctx.beginPath(); ctx.arc(sx(wx), sy(0.55), 0.55 * s, 0, Math.PI * 2); ctx.fill();
+    for (const [radius, color] of [[.55,"#35241c"],[.42,"#c18a4d"],[.29,"#654126"],[.13,"#ffdf84"]]) {
+      ctx.fillStyle = color;
+      ctx.beginPath(); ctx.arc(sx(wx), sy(.55), radius*s, 0, Math.PI*2); ctx.fill();
+    }
   }
   // chevalet en A
   ctx.strokeStyle = "#8a5a2b";
@@ -988,10 +1021,13 @@ function drawTrebuchet() {
   ctx.beginPath();
   ctx.moveTo(sx(shortX), sy(shortY)); ctx.lineTo(sx(tipX), sy(tipY));
   ctx.stroke();
+  ctx.strokeStyle = "#efb667";
+  ctx.lineWidth *= .3;
+  ctx.stroke();
   ctx.lineCap = "butt";
 
   // contrepoids : une caisse qui pend, d'autant plus grosse qu'il y a de sacs
-  const box = (0.9 + p.weight * 0.16);
+  const box = Math.min(1.95, 0.7 + Math.sqrt(p.weight) * 0.24);
   ctx.strokeStyle = "#3a2a1a"; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.moveTo(sx(shortX), sy(shortY)); ctx.lineTo(sx(shortX), sy(shortY - 0.6)); ctx.stroke();
   ctx.fillStyle = "#5b4a3a";
@@ -1005,17 +1041,27 @@ function drawTrebuchet() {
   ctx.fillStyle = "#3a2a1a";
   ctx.beginPath(); ctx.arc(px, py, Math.max(3, 0.25 * s), 0, Math.PI * 2); ctx.fill();
 
-  // projectile chargé dans la fronde, tant qu'il n'est pas parti
+  ctx.restore();
+  // Projectile chargé au bout du levier
   if (!trebuchet.released || game.phase === "aim" || game.phase === "fail") {
     const ammo = AMMO[p.ammo];
-    drawAmmo(sx(tipX), sy(tipY) + ammo.radius * s, ammo, 0);
+    drawAmmo(sx(tipX), sy(tipY), ammo, 0);
   }
 
   // flèche d'angle en mode visée
   if (game.phase === "aim") {
     const ang = p.angle * Math.PI / 180;
     const len = Math.max(40, 5 * s);
-    const ox = px + 8, oy = py - L * 0.4 * s;
+    const release = releaseState(p, WORLDS[game.world].g);
+    const ox = sx(release.x), oy = sy(release.y);
+    ctx.save();
+    ctx.shadowColor = "#102535";
+    ctx.shadowBlur = 4;
+    ctx.beginPath();
+    ctx.moveTo(px,py);
+    ctx.lineTo(ox,oy);
+    ctx.strokeStyle = "#fff9";
+    ctx.stroke();
     ctx.strokeStyle = "rgba(255,255,255,0.9)";
     ctx.lineWidth = 2;
     ctx.setLineDash([5, 4]);
@@ -1026,6 +1072,7 @@ function drawTrebuchet() {
     ctx.font = "bold 13px Trebuchet MS, sans-serif";
     ctx.textAlign = "left";
     ctx.fillText(p.angle + "°", ox + len * 0.5, oy - 4);
+    ctx.restore();
   }
 }
 
@@ -1043,6 +1090,7 @@ function drawAmmo(x, y, ammo, rot) {
   } else {
     ctx.fillStyle = ammo.color;
     ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#271e18"; ctx.lineWidth = 1.5; ctx.stroke();
     ctx.fillStyle = "rgba(255,255,255,0.35)";
     ctx.beginPath(); ctx.arc(-r * 0.35, -r * 0.35, r * 0.35, 0, Math.PI * 2); ctx.fill();
   }
@@ -1104,7 +1152,7 @@ function drawWind() {
     return;
   }
   const w = game.wind;
-  ctx.fillText(w === 0 ? "Pas de vent" : `Vent : ${fmt(Math.abs(w), 1)}`, 20, 39);
+  ctx.fillText(w === 0 ? "Pas de vent" : `${fmt(Math.abs(w), 1)} m/s`, 20, 39);
   if (w !== 0) {
     const cx = 128, cy = 34, len = 8 + Math.abs(w) * 4, dir = Math.sign(w);
     ctx.strokeStyle = "#2f5fa8"; ctx.lineWidth = 3;
@@ -1155,6 +1203,19 @@ function buildMenu() {
   sb.querySelector(".lc-desc").textContent = SANDBOX.desc;
   sb.addEventListener("click", () => startLevel(-1));
   list.appendChild(sb);
+  // Blasons des missions
+  [...list.children].forEach((card, i) => {
+    const color = ["#ae4227","#255780","#65468a","#157569"][i];
+    const tower = '<path d="M25 57V26h6v5h6v-5h6v5h6v-5h6v31Z" fill="#fff1bc"/><path d="M36 57V46a4 4 0 0 1 8 0v11" fill="#453128"/>';
+    const icon = [
+      '<path d="M20 53h40M23 45h34" stroke="#382b23" stroke-width="6"/>' +
+        [22,31,40,49,58].map(x => `<path d="M${x-4} 55V34l4 -8 4 8v21Z" fill="#ffcc75"/>`).join(""),
+      tower,
+      '<g transform="translate(-1 17) scale(.7)">'+tower+'</g><g transform="translate(25 17) scale(.7)">'+tower+'</g><g transform="translate(6 1) scale(.85)">'+tower+'</g>',
+      '<path d="M33 21h14m-12 0v15L23 53q-2 5 4 5h26q6 0 4-5L45 36V21" fill="none" stroke="#fff5c9" stroke-width="4"/><path d="M33 43h14l8 13H25Z" fill="#81f6cb"/><circle cx="40" cy="33" r="2" fill="white"/>'
+    ][i];
+    card.insertAdjacentHTML("afterbegin", `<svg aria-hidden="true" viewBox="0 0 80 80"><path d="M7 13L40 4l33 9v25Q72 61 40 76Q8 61 7 38Z" fill="${color}" stroke="#ffd779" stroke-width="4"/>${icon}</svg>`);
+  });
 }
 
 function showMenu() {
@@ -1181,6 +1242,7 @@ function startLevel(index) {
 function resetLevel() {
   buildCastle();
   game.phase = "aim";
+  game.fireRequested = false;
   game.shots = 0;
   game.history = [];
   game.winShown = false;
@@ -1205,7 +1267,14 @@ function updateHud() {
 }
 
 function setTip(text) { $("tipText").textContent = text; }
-function setFireEnabled(on) { $("fireBtn").disabled = !on; }
+function setFireEnabled(on) {
+  $("fireBtn").disabled = !on;
+  document.querySelectorAll(".controls input, .controls button").forEach(el => el.disabled = !on);
+  if (on) {
+    trebuchet.armAngle = START_ANGLE;
+    refreshWorldButtons();
+  }
+}
 
 function showShotInfo(rec) {
   const r = rec.result;
@@ -1235,12 +1304,23 @@ function showWin() {
 }
 
 function updateLabels() {
+  const { drive, load } = moments(params);
+  $("effort").style.width = 100 * drive / (drive + load) + "%";
+  $("leverTip").textContent = drive > load && params.arm === 12
+    ? "Le contrepoids gagne ! Essaie un projectile plus lourd ou retire un sac."
+    : drive > load
+      ? "Le contrepoids gagne ! Allonge le bras pour voir la charge gagner du terrain."
+      : "La charge l’emporte. Rapproche-la du pivot en raccourcissant le bras.";
+  const speed = launchSpeed(params, WORLDS[game.world].g);
+  $("prediction").textContent = speed
+    ? `Au lâcher  ·  ${fmt(speed,1)} m/s  ·  ${fmt(.5 * AMMO[params.ammo].mass * speed**2)} J`
+    : "Bras bloqué ! Ajoute du contrepoids.";
   $("weightVal").textContent = `${params.weight} sac${params.weight > 1 ? "s" : ""} de pierres (${fmt(params.weight * SACK_KG)} kg)`;
   $("armVal").textContent = `${fmt(params.arm, 1)} m`;
-  $("angleVal").textContent = `${params.angle}° ${params.angle === 45 ? "(le plus loin sans vent)" : params.angle > 60 ? "(très haut)" : params.angle < 25 ? "(très à plat)" : ""}`;
+  $("angleVal").textContent = `${params.angle}° ${params.angle > 60 ? "(très haut)" : params.angle < 25 ? "(très à plat)" : ""}`;
   $("distanceVal").textContent = `${$("distance").value} m`;
   const w = +$("wind").value;
-  $("windVal").textContent = w === 0 ? "Pas de vent" : w > 0 ? `${fmt(w, 1)} dans le dos →` : `← ${fmt(-w, 1)} de face`;
+  $("windVal").textContent = game.world === "moon" ? "Pas d’air sur la Lune" : w === 0 ? "Pas de vent" : w > 0 ? `${fmt(w, 1)} m/s dans le dos →` : `← ${fmt(-w, 1)} m/s de face`;
   for (const btn of document.querySelectorAll("#ammoList .ammo-btn")) {
     btn.classList.toggle("active", btn.dataset.ammo === params.ammo);
   }
@@ -1250,6 +1330,7 @@ function refreshWorldButtons() {
   for (const btn of document.querySelectorAll("#worldList .ammo-btn")) {
     btn.classList.toggle("active", btn.dataset.world === game.world);
   }
+  updateLabels();
   $("wind").disabled = WORLDS[game.world].windFactor === 0;
 }
 
@@ -1301,7 +1382,7 @@ function bindControls() {
     else showMenu();
   });
   document.addEventListener("keydown", e => {
-    if (e.code === "Space" && game.screen === "game" && e.target.tagName !== "BUTTON") {
+    if (e.code === "Space" && game.screen === "game" && !e.target.matches("button,input")) {
       e.preventDefault();
       game.fireRequested = true;
     }
@@ -1318,7 +1399,7 @@ function loop(t) {
   const dt = last === null ? 1 / 60 : Math.min(1 / 20, Math.max(0, (t - last) / 1000));
   last = t;
   if (game.screen === "game") {
-    update(dt);
+    update($("slow").checked ? dt / 3 : dt);
     draw();
   }
   requestAnimationFrame(loop);
