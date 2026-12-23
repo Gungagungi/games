@@ -65,9 +65,7 @@ function enableAudio() {
   }
   audio?.resume().catch(() => {});
 }
-function effect(kind) {
-  if (!audio || muted) return;
-  const settings = {
+const sounds = {
     glass: [.27, .49, 1050, 130, 2700],
     boom: [.67, .85, 104, 35, 510],
     scream: [.92, .70, 380, 72, 2000],
@@ -77,17 +75,28 @@ function effect(kind) {
     button: [.18, .18, 188, 72, 320],
     splash: [.10, .15, 140, 50, 900],
     pickup: [.2, .14, 380, 625, 740],
-    step: [.076, .075, 63, 35, 215]
-  };
-  if (!settings[kind]) return;
-  const [duration, volume, start, end, cutoff] = settings[kind];
+    step: [.12, .23, 78, 42, 380],
+    clack: [.098,.49,1570,430,3100],
+    growl: [.53,.54,86,52,530],
+    wings: [.40,.44,59,28,680],
+    scrape:[.37,.68,237,157,1910]
+};
+
+function effect(kind, strength = 1, pan = 0) {
+  if (!audio || muted || !sounds[kind]) return;
+  const [duration, volume, start, end, cutoff] = sounds[kind];
   const now = audio.currentTime;
   const gain = audio.createGain();
-  gain.gain.setValueAtTime(volume, now);
+  gain.gain.setValueAtTime(Math.max(.001,volume*strength), now);
   gain.gain.exponentialRampToValueAtTime(.001, now + duration);
-  gain.connect(master);
+  if (pan) {
+    const panner = audio.createStereoPanner();
+    panner.pan.value = pan;
+    gain.connect(panner).connect(master);
+  } else gain.connect(master);
   const oscillator = audio.createOscillator();
-  oscillator.type = kind === "scream" ? "sawtooth" : "sine";
+  oscillator.type = kind === "scream" || kind === "growl" ? "sawtooth" :
+    kind === "clack" || kind === "scrape" ? "triangle" : "sine";
   oscillator.frequency.setValueAtTime(start, now);
   oscillator.frequency.exponentialRampToValueAtTime(end, now + duration);
   oscillator.connect(gain);
@@ -100,6 +109,11 @@ function effect(kind) {
   const filter = audio.createBiquadFilter();
   noise.buffer = sample;
   filter.frequency.value = cutoff;
+  if (kind === "scrape" || kind === "clack") {
+    filter.type = "bandpass";
+    filter.Q.value = kind === "scrape" ? 1.15 : 3.8;
+    filter.frequency.exponentialRampToValueAtTime(cutoff*.42,now+duration);
+  }
   noise.connect(filter).connect(gain);
   noise.start();
 }
@@ -167,6 +181,7 @@ function controls() {
     <dl><dt><kbd>ZQSD</kbd> <kbd>WASD</kbd></dt><dd>Se déplacer</dd>
     <dt>Souris</dt><dd>Regarder (cliquer dans le jeu ou glisser)</dd>
     <dt><kbd>⇧</kbd> <kbd>Espace</kbd></dt><dd>Courir et sauter</dd>
+    <dt><kbd>Espace</kbd> <kbd>⇧</kbd></dt><dd>Dans l’eau, maintenez pour remonter ou plonger</dd>
     <dt><kbd>E</kbd></dt><dd>Interagir</dd>
     <dt><kbd>X</kbd> ou clic gauche</dt><dd>Dévorer un PNJ à portée en Griner</dd>
     <dt><kbd>F</kbd></dt><dd>Lancer la dynamite ou hurler pour figer les PNJ</dd>
@@ -193,7 +208,7 @@ function toMenu() {
 }
 
 function spawn() {
-  player = {...level.spawn, pitch: 0, height: floorAt(level,level.spawn.x,level.spawn.z), velocity: 0, stamina: 1, step: 0, swing: 0, safeUntil: time + 2.2};
+  player = {...level.spawn, pitch: 0, height: floorAt(level,level.spawn.x,level.spawn.z), velocity: 0, stamina: 1, step: 0, swing: 0, safeUntil: time + 2.2, stepsAt:0};
 }
 
 function enterLevel(id) {
@@ -210,6 +225,9 @@ function enterLevel(id) {
   }
   renderer.load(level);
   player = null;
+  if (round.mode === "normal") {
+    for (const actor of level.actors) actor.engageAt = time + (actor.type === "spider" ? 9 : 0);
+  }
   charges = [];
   bursts = [];
   particles = [];
@@ -258,7 +276,7 @@ const DRAW_TIME = 10;
 const TRANSFORMATION = 1.6;
 const SURVIVAL = 180;
 
-function start(mode) {
+function start(mode, map = "prison") {
   enableAudio();
   if (!renderer) {
     showPanel("WebGL est indisponible", "Gilla", "<p>Le rendu 3D nécessite WebGL dans le navigateur.</p>", [["Retour"]]);
@@ -266,13 +284,21 @@ function start(mode) {
   }
   time = 0;
   $("#swatch").replaceChildren();
-  round = {mode, role:mode === "versus" ? "waiting" : "explorer", tokens: 10, owned: new Set(), dynamite: 0, left: SURVIVAL, caught: 0, screamAt: 0, crossedWater: false};
-  enterLevel(mode === "normal" ? "prison" : "maze");
+  round = {mode, role:mode === "versus" ? "waiting" : "explorer", tokens: 10, owned: new Set(), dynamite:mode === "normal" ? HITS_TO_KILL : 0, left: SURVIVAL, caught: 0, screamAt: 0, mineStage: 0};
+  enterLevel(map);
   if (mode === "normal") tell("E au tableau pour la couleur, au stand pour la dynamite et les accessoires.",6);
   lockPointer();
 }
 
-document.querySelectorAll("[data-mode]").forEach(button => button.addEventListener("click", () => start(button.dataset.mode)));
+function chooseVersusMap() {
+  showPanel("Choisir une carte", "Mode décisif", null, [
+    ...["prison","maze"].map(id => [LEVELS[id].name, () => start("versus",id)]),
+    ["Retour au menu"]
+  ]);
+}
+
+$('[data-mode="normal"]').addEventListener("click", () => start("normal"));
+$('[data-mode="versus"]').addEventListener("click", chooseVersusMap);
 
 function pause() {
   if (state !== "playing") return;
@@ -432,15 +458,16 @@ function shopPanel(item) {
     <g fill="#382928" stroke="#efcd9b" stroke-width="5" stroke-dasharray="5 3">
     <circle cx="20" cy="30" r="10"/><circle cx="40" cy="30" r="10"/></g></svg>
     <div class="balance" aria-live="polite"></div><div class="shelf"></div>
-    <small>+4 jetons par nouveau stand · Accessoires et pioches décoratifs</small>`;
+    <small>+4 jetons par nouveau stand · Dynamite de secours disponible au comptoir · Accessoires et pioches décoratifs</small>`;
   const shelf = shop.querySelector(".shelf");
   function refresh() {
     shop.querySelector(".balance").textContent = `${round.tokens} jetons · Dynamite × ${round.dynamite}`;
     goods.forEach(([id,name,price,slot],i) => {
       const button = shelf.children[i].querySelector("button");
       const owned = round.owned.has(id);
-      button.disabled = !owned && price > round.tokens;
-      button.textContent = owned ? round[slot] === id ? "Retirer" : "Équiper" : `Acheter · ${price}`;
+      const emergency = slot === "stock" && round.tokens < price && round.dynamite < HITS_TO_KILL;
+      button.disabled = !owned && price > round.tokens && !emergency;
+      button.textContent = owned ? round[slot] === id ? "Retirer" : "Équiper" : emergency ? "Recharger" : `Acheter · ${price}`;
       button.setAttribute("aria-label", button.textContent + " · " + name);
     });
   }
@@ -449,10 +476,14 @@ function shopPanel(item) {
     card.innerHTML = `${icon(id)}<strong>${name}</strong><button type="button"></button>`;
     card.querySelector("button").onclick = () => {
       if (!round.owned.has(id)) {
-        if (round.tokens < price) return;
-        round.tokens -= price;
-        if (slot === "stock") round.dynamite++;
-        else round.owned.add(id);
+        if (round.tokens < price) {
+          if (slot !== "stock" || round.dynamite >= HITS_TO_KILL) return;
+          round.dynamite = HITS_TO_KILL;
+        } else {
+          round.tokens -= price;
+          if (slot === "stock") round.dynamite++;
+          else round.owned.add(id);
+        }
       }
       if (slot !== "stock") round[slot] = round[slot] === id ? null : id;
       $("#swatch").innerHTML = round.hat ? icon(round.hat) : "";
@@ -484,9 +515,11 @@ const interactText = {
 function nearby() {
   if (time < round.chaseAt) return;
   if (round.role === "griner") {
-    return level.actors.filter(actor => actor.active && actor.type === "bot" && distance(player, actor) < 1.85 && facing(actor) && clearLine(player,actor))
+    return level.actors.filter(actor => actor.active && actor.type === "bot" &&
+      Math.abs(player.height-actor.y) < .6 && distance(player,actor) < 1.85 && facing(actor) && clearLine(player,actor))
       .sort((a,b) => distance(player,a) - distance(player,b))[0];
   }
+  if (round.mode === "versus") return;
   return level.objects.filter(item => interactText[item.type] && !item.open && !item.used &&
     distance(player,item) < (item.type === "button" ? 2.2 : 2.5) && facing(item))
     .sort((a,b) => distance(player,a) - distance(player,b))[0];
@@ -518,7 +551,8 @@ function interact(item) {
       break;
     }
     effect("button");
-    descend("mine", "Traversez l’eau pour gagner la grotte aux cristaux.");
+    descend("mine", touchQuery.matches ? "Maintenez ↓ pour plonger et ↑ pour remonter." :
+      "Maintenez ⇧ pour plonger et Espace pour remonter.");
     break;
   case "hole":
     effect("fall");
@@ -531,10 +565,18 @@ function interact(item) {
 }
 
 function clearLine(from, to, radius = .12) {
-  const steps = Math.ceil(distance(from,to) / .4);
-  for (let i=1; i<steps; i++) {
+  const tiered = level.id === "prison" && level.versus;
+  const steps = Math.ceil(distance(from,to) / (tiered ? .25 : .4));
+  let height = tiered ? floorAt(level,from.x,from.z) : 0;
+  for (let i=1; i<=steps; i++) {
     const t = i / steps;
-    if (blocked(level, from.x+(to.x-from.x)*t, from.z+(to.z-from.z)*t, radius, true)) return false;
+    const x = from.x+(to.x-from.x)*t, z = from.z+(to.z-from.z)*t;
+    if (i < steps && blocked(level,x,z,radius,true)) return false;
+    if (tiered) {
+      const next = floorAt(level,x,z);
+      if (next-height > .23) return false;
+      height = next;
+    }
   }
   return true;
 }
@@ -573,12 +615,25 @@ function action() {
   }
   if (round.mode === "versus") return;
   if (!round.dynamite) {
-    tell("Il vous faut de la dynamite.");
+    tell("Rechargez au comptoir le plus proche.");
     return;
   }
   round.dynamite--;
-  charges.push({x: player.x, z: player.z, y: 1.14 + player.height, vx: Math.sin(player.yaw)*12,
-    vz: Math.cos(player.yaw)*12, vy: 3 + player.pitch*6, timer: .94});
+  const speed = waterAt(level,player.x,player.z) ? 7 : 12;
+  charges.push({x: player.x, z: player.z, y: 1.14 + player.height, vx: Math.sin(player.yaw)*speed,
+    vz: Math.cos(player.yaw)*speed, vy: 3 + player.pitch*6, timer: .94});
+}
+
+function blastLine(from,to) {
+  const steps = Math.ceil(distance(from,to)/.25);
+  for (let step=1; step<steps; step++) {
+    const t = step/steps;
+    const x = from.x+(to.x-from.x)*t, z = from.z+(to.z-from.z)*t;
+    const y = from.y+(to.y-from.y)*t;
+    if (blocked(level,x,z,.05) || y < floorAt(level,x,z)-.06 ||
+        (tileAt(level,x,z) === "u" && y > TUNNEL_ROOF)) return false;
+  }
+  return true;
 }
 
 function updateEffects(dt) {
@@ -597,7 +652,9 @@ function updateEffects(dt) {
     }
     charge.vy -= 9*dt;
     const ground = floorAt(level,charge.x,charge.z)+.12;
-    charge.y = Math.max(ground, charge.y + charge.vy*dt);
+    const roof = isTunnel(level,charge.x,charge.z,.12) ? TUNNEL_ROOF-.09 : level.height-.12;
+    charge.y = clamp(charge.y+charge.vy*dt,ground,roof);
+    if (charge.y === roof && charge.vy > 0) charge.vy = 0;
     if (charge.y === ground) {
       charge.vx *= .94;
       charge.vz *= .94;
@@ -606,15 +663,26 @@ function updateEffects(dt) {
     bursts.push({x:charge.x, y:charge.y, z:charge.z, life:.59});
     addParticles(charge.x,charge.y+.33,charge.z,26,[1,.43,.12]);
     effect("boom");
-    let hits = 0;
+    let kills = 0, injured;
     for (const actor of level.actors) {
-      if (actor.active && actor.type !== "bot" && distance(actor,charge) < 5.2 && clearLine(charge,actor)) {
+      if (!actor.active || actor.type === "bot") continue;
+      const up = actor.surface?.up ?? [0,spiderOnCeiling(actor) ? -1 : 1,0];
+      const body = {x:actor.x+up[0],y:(actor.y ?? 0)+up[1],z:actor.z+up[2]};
+      const reach = Math.hypot(distance(actor,charge),(body.y-charge.y)*.78);
+      if (reach >= 5.2 || !blastLine(charge,body)) continue;
+      actor.health--;
+      if (actor.health === 0) {
         actor.active = false;
-        hits++;
+        kills++;
+      } else {
+        injured = actor;
+        actor.stunnedUntil = time+.75;
       }
     }
-    if (hits) tell(hits === 1 ? "Un monstre a été éliminé." : `${hits} monstres ont été éliminés.`);
-    if (distance(player,charge) < 2.35 && clearLine(charge, player)) die(null);
+    if (kills) tell(kills === 1 ? "Un monstre a été éliminé." : `${kills} monstres ont été éliminés.`);
+    else if (injured) tell(`${injured.name} · ${HITS_TO_KILL-injured.health} / ${HITS_TO_KILL} explosions`);
+    if (Math.hypot(distance(player,charge),player.height+1-charge.y) < 2.35 &&
+        blastLine(charge,{...player,y:player.height+1})) die(null);
   }
   charges = charges.filter(charge => charge.timer > 0);
   for (const burst of bursts) burst.life -= dt;
@@ -636,13 +704,25 @@ function walk(dt) {
   const lateral = Number(keys.has("KeyD")) - Number(keys.has("KeyA") || keys.has("KeyQ")) + stick.x;
   player.yaw += (Number(keys.has("ArrowRight")) - Number(keys.has("ArrowLeft"))) * 1.65 * dt;
   const length = Math.hypot(forward,lateral);
-  const swimming = tileAt(level,player.x,player.z) === "~";
-  if (level.id === "mine") round.crossedWater = player.x >= 10*TILE;
-  const sprint = (keys.has("ShiftLeft") || keys.has("ShiftRight")) && player.stamina > .06 && length > .1 && !swimming;
+  const swimming = waterAt(level,player.x,player.z);
+  const dive = keys.has("ShiftLeft") || keys.has("ShiftRight");
+  if (level.id === "mine" && player.x >= level.mineStages[round.mineStage]) {
+    round.mineStage++;
+    tell(round.mineStage === 1 ? "Un second bassin vous sépare de la grotte aux cristaux." :
+      "La grotte aux cristaux. Cherchez le trou tout au fond.", 5);
+  }
+  const sprint = dive && player.stamina > .06 && length > .1 && !swimming;
   player.stamina = clamp(player.stamina + dt*(sprint ? -.22 : .32),0,1);
   const floor = floorAt(level,player.x,player.z);
+  if (swimming) {
+    const ceiling = isTunnel(level,player.x,player.z) ? TUNNEL_ROOF-1.80 : -.15;
+    const rise = Number(keys.has("Space")) - Number(dive);
+    const drift = player.height < -1.9 && forward > .01 ? Math.sin(player.pitch)*forward*1.6 : 0;
+    player.height = clamp(player.height + (rise ? rise*3.1 : drift)*dt,floor,ceiling);
+    player.velocity = 0;
+  }
   if (taps.has("Space") && player.height === floor && !swimming && round.role !== "griner") player.velocity = 4.65;
-  if (player.height > floor || player.velocity > 0) {
+  if (!swimming && (player.height > floor || player.velocity > 0)) {
     player.velocity -= dt*12.7;
     player.height = Math.max(floor,player.height+player.velocity*dt);
     if (player.height === floor) player.velocity = 0;
@@ -667,6 +747,18 @@ function walk(dt) {
       const next = floorAt(level,x,z);
       if (blocked(level,x,z) || level.objects.some(item =>
         item.type === "shop" && Math.abs(x-item.x)<.72 && Math.abs(z-item.z)<1.17)) return;
+      const nextTile = tileAt(level,x,z);
+      const inWater = waterAt(level,player.x,player.z);
+      const entersWater = isWater(nextTile);
+      if (level.id === "mine") {
+        if (isTunnel(level,x,z) && player.height+1.80 > TUNNEL_ROOF+.001) return;
+        if (inWater && !entersWater && player.height < -.42) return;
+        if (inWater && !entersWater) player.height = next;
+        if (!inWater && entersWater) {
+          player.height = -.15;
+          effect("splash");
+        }
+      }
       const onSteps = tileAt(level,player.x,player.z) === ">" || tileAt(level,x,z) === ">";
       const followsStep = onSteps && player.height === current && Math.abs(next-current) < .46;
       if (next > player.height && !followsStep) return;
@@ -679,14 +771,17 @@ function walk(dt) {
     if (floor && !floorAt(level,player.x,player.z)) messageUntil = time;
     moved = distance(before,player);
     player.step += moved;
-    if (player.step >= 2.0 && player.height === floor) {
-      player.step %= 2.0;
+    const cadence = swimming ? 1.4 : 1.66;
+    if (player.step >= player.stepsAt && (swimming || player.height === floor)) {
+      player.stepsAt = player.step+cadence;
       effect(swimming ? "splash" : "step");
     }
   }
-  const amplitude = moved && player.height === floor && !reducedMotion.matches ? Math.sin(player.step*Math.PI) : 0;
+  const amplitude = moved && (swimming || player.height === floor) && !reducedMotion.matches ?
+    Math.sin(player.step*Math.PI*(swimming ? .63 : 1)) : 0;
   player.swing += (amplitude-player.swing)*Math.min(1,dt*14);
   const ground = tileAt(level,player.x,player.z);
+  if (level.id === "mine") player.swimming = isWater(ground);
   if (ground === "!" && player.height < .16) die(null);
   if (ground === "O" && player.height < .16) interact(level.objects.find(item => item.type === "hole"));
 }
@@ -743,14 +838,117 @@ function moveActor(actor, target, speed, dt) {
   const stride = Math.min(gap,speed*dt);
   const dx = (next.x-actor.x)/gap*stride, dz = (next.z-actor.z)/gap*stride;
   actor.angle = Math.atan2(dx,dz);
-  if (!blocked(level,actor.x+dx,actor.z,.27,true)) actor.x += dx;
-  if (!blocked(level,actor.x,actor.z+dz,.27,true)) actor.z += dz;
+  const advance = (x,z) => {
+    if (blocked(level,x,z,.27,true)) return;
+    if (level.versus) {
+      const height = floorAt(level,x,z);
+      if (height-actor.y > .23) return;
+      actor.y = height;
+    }
+    actor.x = x;
+    actor.z = z;
+  };
+  advance(actor.x+dx,actor.z);
+  advance(actor.x,actor.z+dz);
+}
+
+function findClimbingWall(actor, target) {
+  const corner = {col:Math.floor(actor.x/TILE),row:Math.floor(actor.z/TILE)};
+  const candidates = [];
+  for (let row=corner.row-3; row<=corner.row+3; row++) for (let col=corner.col-3; col<=corner.col+3; col++) {
+    if (!level.navigation[row]?.[col]) continue;
+    const centerPoint = point(col,row);
+    for (const [dx,dz] of cardinalDirections) {
+      if (level.cells[row+dz]?.[col+dx] !== "#") continue;
+      const wall = {x:centerPoint.x+dx*1.06,z:centerPoint.z+dz*1.06,nx:-dx,nz:-dz};
+      if (!clearLine(centerPoint,wall,.30) || blocked(level,wall.x,wall.z,.30,true)) continue;
+      candidates.push({wall,score:distance(actor,wall)+.62*distance(target,wall)});
+    }
+  }
+  candidates.sort((a,b) => a.score-b.score);
+  return candidates.find(({wall}) => pathTo(level,actor,wall) !== null)?.wall;
+}
+
+function moveSpider(actor, target, dt) {
+  const top = level.height-.10;
+  actor.climb ??= actor.climbStart;
+  actor.switchAt ??= time+2;
+  if (actor.climb === "ceiling" || actor.climb === "floor") {
+    const onCeiling = actor.climb === "ceiling";
+    if (time >= actor.switchAt) {
+      actor.wall = findClimbingWall(actor,target);
+      actor.switchAt = time+2;
+      if (actor.wall) actor.climb = onCeiling ? "toDescent" : "toAscent";
+    }
+    if (!actor.wall) moveActor(actor,target,actor.speed*(onCeiling ? .87 : 1),dt);
+  }
+  if (actor.climb === "toDescent" || actor.climb === "toAscent") {
+    if (!actor.wall) return;
+    if (distance(actor,actor.wall) > .08) {
+      moveActor(actor,actor.wall,actor.speed,dt);
+      return;
+    }
+    actor.climb = actor.climb === "toDescent" ? "down" : "up";
+  }
+  if (actor.climb === "up" || actor.climb === "down") {
+    const {nx,nz} = actor.wall;
+    const ascending = actor.climb === "up";
+    actor.y = clamp(actor.y+dt*(ascending ? 3.8 : -3.8),0,top);
+    const cornerHeight = Math.min(2.5,top/2);
+    const turnAtCorner = t => t*t*(3-2*t)*Math.PI/2;
+    const lower = clamp(actor.y/cornerHeight,0,1);
+    const upper = clamp((actor.y-top+cornerHeight)/cornerHeight,0,1);
+    const bend = turnAtCorner(lower)+turnAtCorner(upper);
+    const turn = ascending ? 1 : -1;
+    // Au milieu de la paroi, l’origine est à dix centimètres du support.
+    const inset = .34*Math.sin(bend);
+    actor.x = actor.wall.x-nx*inset;
+    actor.z = actor.wall.z-nz*inset;
+    actor.surface = {
+      up:[nx*Math.sin(bend),Math.cos(bend),nz*Math.sin(bend)],
+      forward:[-turn*nx*Math.cos(bend),turn*Math.sin(bend),-turn*nz*Math.cos(bend)],
+      gap:.10*lower
+    };
+    actor.angle = Math.atan2(-turn*nx*Math.cos(bend),-turn*nz*Math.cos(bend));
+    if (actor.y === 0 || actor.y === top) {
+      actor.climb = ascending ? "ceiling" : "floor";
+      actor.switchAt = time+(ascending ? 4.5 : 6.8);
+      actor.wall = null;
+      actor.surface = null;
+    }
+  }
+}
+
+function creatureSound(actor) {
+  const gap = Math.hypot(distance(actor,player),(actor.y ?? 0)-player.height);
+  const reaches = {spider:25,angel:20,miner:29,griner:23,baby:15,ape:19,mannequin:16};
+  const reach = reaches[actor.type];
+  if (gap >= reach || time < (actor.soundAt ?? 0)) return;
+  const dx = actor.x-player.x, dz = actor.z-player.z;
+  const pan = clamp((dx*Math.cos(player.yaw)-dz*Math.sin(player.yaw))/Math.max(1,gap),-1,1)*.84;
+  const gain = (.13+.87*(1-gap/reach)**1.35)*(clearLine(actor,player) ? 1 : .47);
+  if (actor.type === "spider") {
+    effect("clack",gain*(actor.click ? .68 : 1),pan);
+    actor.click = !actor.click;
+    actor.soundAt = time+(actor.click ? .11 : .27);
+  } else if (actor.type === "angel") {
+    if (actor.moving) effect("wings",gain,pan);
+    actor.soundAt = time+(actor.moving ? .70 : .19);
+  } else if (actor.type === "miner" && actor.moving && !actor.growled) {
+    effect("scrape",gain,pan);
+    actor.growled = Math.random() < .24;
+    actor.soundAt = time+.51+Math.random()*.25;
+  } else {
+    effect("growl",gain,pan);
+    actor.growled = false;
+    actor.soundAt = time+1.6+Math.random()*1.7;
+  }
 }
 
 function capture(actor) {
   actor.active = false;
   round.caught++;
-  addParticles(actor.x,1.3,actor.z,24,[.56,.025,.02]);
+  addParticles(actor.x,actor.y+1.3,actor.z,24,[.56,.025,.02]);
   if (round.role === "griner") round.biteUntil = time + .46;
   effect("scream");
   if (round.caught === round.total) finish(true, "Vous avez dévoré tous les survivants.");
@@ -791,7 +989,7 @@ function prepareChase() {
     hunter.angle = Math.atan2(player.x-hunter.x,player.z-hunter.z);
     hunter.phase = progress;
     hunter.attack = progress<1 ? "scream" : null;
-    if (progress<1 && !reducedMotion.matches) addParticles(hunter.x,progress*2,hunter.z,2,[.87,.08,.03]);
+    if (progress<1 && !reducedMotion.matches) addParticles(hunter.x,hunter.y+progress*2,hunter.z,2,[.87,.08,.03]);
   }
   return progress === 1;
 }
@@ -827,8 +1025,13 @@ function updateActors(dt) {
       continue;
     }
     const gap = distance(actor,player);
-    if (actor.type === "angel" && gap < 18 && facing(actor) && clearLine(player,actor)) continue;
-    let target = gap < 20 ? player : null;
+    if (actor.type === "angel" && gap < 18 && facing(actor) && clearLine(player,actor)) {
+      actor.moving = false;
+      continue;
+    }
+    const before = {x:actor.x, y:actor.y, z:actor.z};
+    const alerted = time >= (actor.engageAt ?? 0);
+    let target = gap < 20 && alerted ? player : null;
     if (round.mode === "versus") {
       // Poursuivre la même cible sauf si une autre est nettement plus accessible.
       target = actor.prey?.active ? actor.prey : player;
@@ -843,12 +1046,24 @@ function updateActors(dt) {
       if (!actor.target || distance(actor,actor.target)<.65) actor.target = patrol(actor);
       target = actor.target;
     }
-    moveActor(actor,target,actor.speed * (round.mode === "versus" ? 1.41 : 1),dt);
-    if (gap < (actor.type === "baby" ? .75 : 1.02) && player.height < .6 && time > player.safeUntil && clearLine(actor,player)) {
+    if (actor.climbStart) {
+      if (alerted) moveSpider(actor,target,dt);
+      else if (gap > 5) moveActor(actor,target,actor.speed*.46,dt);
+      actor.stride = (actor.stride ?? 0)+Math.hypot(distance(actor,before),actor.y-before.y);
+    } else {
+      moveActor(actor,target,actor.speed * (round.mode === "versus" ? 1.41 : 1),dt);
+    }
+    actor.moving = distance(actor,before) > .001 || actor.y !== before.y;
+    creatureSound(actor);
+    const withinHeight = round.mode === "versus" ? Math.abs((actor.y ?? 0)-player.height)<.6 :
+      (actor.y ?? 0) <= .1 && player.height < .6;
+    if (alerted && gap < (actor.type === "baby" ? .75 : 1.02) && withinHeight &&
+        !player.swimming && time > player.safeUntil && clearLine(actor,player)) {
       die(actor);
       return;
     }
-    if (target.type === "bot" && target.active && distance(actor,target)<.89 && clearLine(actor,target)) {
+    if (target.type === "bot" && target.active && Math.abs(actor.y-target.y)<.6 &&
+        distance(actor,target)<.89 && clearLine(actor,target)) {
       capture(target);
       if (state !== "playing") return;
     }
@@ -900,9 +1115,13 @@ function updateDeath(now) {
       Object.assign(corpse,player.lastGround);
     }
     for (const actor of level.actors) {
-      Object.assign(actor,actor.home,{planAt:0,target:null,path:null});
+      Object.assign(actor,actor.home,{planAt:0,target:null,path:null,soundAt:0});
+      if (actor.climbStart) {
+        Object.assign(actor,{climb:null,wall:null,switchAt:null,y:level.height-.10,engageAt:time+9,surface:null,stride:0});
+      }
     }
     charges = [];
+    if (level.id === "mine") round.mineStage = 0;
     spawn();
     viewState("playing");
     const cause = {bite:"vous a dévoré",scream:"vous a hurlé dessus",pick:"vous a donné un coup de pioche"};
@@ -914,7 +1133,7 @@ function updateDeath(now) {
 function finish(won, text) {
   viewState("ending");
   showPanel(won ? "Partie gagnée" : "Partie terminée", level.name, `<p>${text}</p>`, [
-    ["Rejouer", () => start(round.mode)],
+    ["Rejouer", () => start(round.mode,round.mode === "versus" ? level.id : "prison")],
     ["Menu principal", toMenu]
   ]);
 }
@@ -940,7 +1159,8 @@ function objective() {
     if (doors < 3) return `Ouvrez les portes métalliques · ${doors} / 3`;
     return "Prenez l’ascenseur vers la mine";
   }
-  if (level.id === "mine") return round.crossedWater ? "Repérez le trou au fond de la grotte" : "Nagez jusqu’à la grotte aux cristaux";
+  if (level.id === "mine") return round.mineStage === 2 ? "Repérez le trou au fond de la grotte" :
+    `Plongez dans les tunnels rocheux · ${round.mineStage + 1} / 2`;
   const remaining = level.actors.filter(actor => actor.active).length;
   return remaining ? "Chassez les monstres · " + remaining + " en vie" : "Explorez librement les Backrooms";
 }
@@ -956,7 +1176,14 @@ function updateHud(target) {
   const key = target?.type === "bot" && !touchQuery.matches ? "X" : "E";
   setText("#prompt", target ? `${key} · ${interactText[target.type]}` : "");
   const monster = round.role === "griner";
-  $('[data-key="Space"]').hidden = monster;
+  const rise = $('[data-key="Space"]');
+  const dive = $('[data-key="ShiftLeft"]');
+  rise.hidden = monster;
+  rise.setAttribute("aria-label", player.swimming ? "Remonter" : "Sauter");
+  dive.setAttribute("aria-label", player.swimming ? "Plonger" : "Courir");
+  if (dive.textContent !== (player.swimming ? "↓" : "⇧")) dive.textContent = player.swimming ? "↓" : "⇧";
+  const moveHint = player.swimming ? "<kbd>⇧</kbd> Plonger · <kbd>Espace</kbd> Remonter" : "<kbd>⇧</kbd> Courir";
+  if ($("#move-hint").innerHTML !== moveHint) $("#move-hint").innerHTML = moveHint;
   $('[data-key="KeyF"]').hidden = !monster && round.mode === "versus";
   $('[data-key="KeyE"]').hidden = !monster && round.mode === "versus";
   $("#swatch").style.background = monster ? "#97938f" : PALETTE[colorIndex][1];
@@ -967,12 +1194,13 @@ function updateHud(target) {
   $("#action-hint").hidden = !monster && round.mode === "versus";
 }
 
-// À hauteur des yeux, seuls les murs du labyrinthe masquent les noms.
-function visibleInMaze(camera,actor) {
+function labelVisible(camera,actor) {
   const steps = Math.ceil(distance(camera,actor)/.3);
   for (let i=1;i<steps;i++) {
     const t = i/steps;
-    if (tileAt(level,camera.x+(actor.x-camera.x)*t,camera.z+(actor.z-camera.z)*t)==="#") return false;
+    const x = camera.x+(actor.x-camera.x)*t, z = camera.z+(actor.z-camera.z)*t;
+    const y = camera.y+(actor.y+2.4*actor.scale-camera.y)*t;
+    if (tileAt(level,x,z)==="#" || y < floorAt(level,x,z)) return false;
   }
   return true;
 }
@@ -980,10 +1208,10 @@ function visibleInMaze(camera,actor) {
 function positionLabel(actor,camera,placed) {
   const label = actor.label;
   const dx = actor.x-camera.x, dz = actor.z-camera.z;
-  const dy = 2.4*actor.scale-camera.y;
+  const dy = actor.y+2.4*actor.scale-camera.y;
   const forward = dx*Math.sin(camera.yaw)+dz*Math.cos(camera.yaw);
   const depth = forward*Math.cos(camera.pitch)+dy*Math.sin(camera.pitch);
-  label.hidden = !actor.active || depth<.6 || distance(actor,camera)>26 || !visibleInMaze(camera,actor);
+  label.hidden = !actor.active || depth<.6 || distance(actor,camera)>26 || !labelVisible(camera,actor);
   if (label.hidden) return;
   const focal = Math.max(1.3*canvas.clientHeight,.92*canvas.clientHeight**2/canvas.clientWidth)/2;
   const right = dx*Math.cos(camera.yaw)-dz*Math.sin(camera.yaw);
@@ -1008,8 +1236,10 @@ function positionLabel(actor,camera,placed) {
 
 function draw() {
   const vertices = [], glass = [], attacker = [];
-  const swimming = tileAt(level,player.x,player.z) === "~";
-  const camera = {...player, y:(swimming ? .72+.07*Math.sin(time*4) : 1.64) + player.height + Math.sin(player.step*Math.PI)*.036};
+  const swimming = waterAt(level,player.x,player.z);
+  const bob = reducedMotion.matches ? 0 : Math.sin(player.step*Math.PI)*.036;
+  const camera = {...player, y:1.64 + player.height + bob};
+  camera.submerged = swimming && camera.y < WATER_SURFACE;
   if (deathFrame !== undefined && death?.actor) {
     const actor = death.actor;
     const angle = Math.atan2(actor.x-player.x,actor.z-player.z);
@@ -1026,7 +1256,13 @@ function draw() {
     camera.x = actor.x-Math.sin(angle)*zoom;
     camera.z = actor.z-Math.cos(angle)*zoom;
     const lift = death.attack === "pick" ? .32*grab*(1-clamp((t-.52)/.2,0,1)) : 0;
-    camera.y = (headHeight(actor.type)-.1-.33*(1-grab)+lift)*actor.scale;
+    camera.y = (actor.y ?? 0)+(headHeight(actor.type)-.1-.33*(1-grab)+lift)*actor.scale;
+  }
+  if (level.waterSurface) {
+    const {plane} = mesh(glass);
+    for (const tile of level.waterSurface) {
+      if (distance(camera,tile) < 52) plane(tile.x,WATER_SURFACE,tile.z,TILE,TILE,[.09,.34,.41],8);
+    }
   }
   const mapDistance = level.range + 5;
   for (const item of level.objects) {
@@ -1077,9 +1313,9 @@ function draw() {
     for (const side of [-1,1]) {
       const swing = side*player.swing;
       const aspect = Math.min(1,canvas.width/canvas.height);
-      const x = side*(.645*aspect-.18*bite-.04*swing);
-      const y = -.532*aspect+.045*swing+.16*bite;
-      const z = .79+.10*swing;
+      const x = side*(.645*aspect-.18*bite-(swimming ? .12 : .04)*swing);
+      const y = -.532*aspect+(swimming ? .096 : .045)*swing+.16*bite;
+      const z = .79+(swimming ? .26 : .10)*swing;
       const elbow = [side*.715*aspect,-.235*aspect,.59];
       const wrist = [x,y+.084,z-.049];
       const sleeve = tone(color,.83);
