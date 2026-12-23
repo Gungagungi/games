@@ -138,7 +138,7 @@ function makeRenderer(canvas) {
       fog = level.fog;
       range = level.range;
     },
-    draw(camera, time, vertices, glass, burst) {
+    draw(camera, time, vertices, glass, burst, attacker) {
       const ratio = Math.min(window.devicePixelRatio || 1, 1.5, 1440 / Math.max(1, canvas.clientWidth));
       const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
       const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
@@ -167,6 +167,11 @@ function makeRenderer(canvas) {
         paint(glassBuffer, upload(glassBuffer, glass, gl.DYNAMIC_DRAW));
         gl.depthMask(true);
         gl.disable(gl.BLEND);
+      }
+      // Le gros plan reste visible même si le joueur est acculé contre un mur.
+      if (attacker?.length) {
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+        paint(liveBuffer, upload(liveBuffer, attacker, gl.DYNAMIC_DRAW));
       }
     }
   };
@@ -282,6 +287,20 @@ function mapGeometry(level) {
       }
       continue;
     }
+    if (tile === "=") {
+      // Caillebotis ajouré, longerons et bordure de chantier.
+      for (let i=0;i<12;i++) {
+        const d = (i+.5)*.25-1.5;
+        box(x+d,DECK-.055,z,.078,.11,3,[.45,.49,.5]);
+        box(x,DECK-.065,z+d,3,.09,.062,iron);
+      }
+      for (const side of [-1,1]) box(x+side*1.43,DECK-.13,z,.14,.26,3,iron);
+      if (level.cells[row][col+1] !== "=") {
+        for (let i=0;i<10;i++) box(x+1.36,DECK-.09,z-1.35+i*.3,.28,.2,.3,i%2 ? brass : [.06,.05,.04]);
+      }
+    } else if (floorAt(level,x,z)) {
+      box(x,DECK/2,z,TILE,DECK,TILE,wall,1);
+    }
     const shaft = tile === "O";
     const floorY = shaft ? -10 : tile === "!" ? -2.9 : 0;
     if (shaft) {
@@ -344,10 +363,11 @@ const brass = [.77,.49,.18];
 function objectModel(vertices, glassVertices, item, time) {
   const {box, gem, plane, oval, limb} = mesh(vertices);
   const {x,z,type} = item;
+  const start = vertices.length, glassStart = glassVertices.length;
   if (type === "glass") {
     for (const side of [-1,1]) box(x,1.66,z+side*1.46,.22,3.32,.10,iron);
     box(x,3.3,z,.22,.11,3.0,iron);
-    box(x,5.77,z,3.0,4.86,3.0,[.40,.365,.327],1);
+    box(x,5.77-DECK/2,z,3.0,4.86-DECK,3.0,[.40,.365,.327],1);
     if (!item.open) {
       mesh(glassVertices).face([[x,.03,z-1.42],[x,.03,z+1.42],[x,3.26,z+1.42],[x,3.26,z-1.42]],
         [.28,.61,.72], [1,0,0], 5);
@@ -357,17 +377,17 @@ function objectModel(vertices, glassVertices, item, time) {
       for (let i = 0; i < 9; i++) gem(x + Math.sin(i*12)*.35,.025,z + Math.cos(i*14)*1.3,.12,.021,.095,[.33,.67,.75],i);
     }
   }
-  if (type === "door" || type === "lift" || type === "exit") {
+  if (type === "door" || type === "lift") {
     const passage = type === "door";
     for (const side of [-1,1]) box(x,1.68,z+side*1.42,.45,3.36,.18,iron);
     box(x,3.32,z,.45,.22,3.0,iron);
     if (passage) box(x,5.77,z,3.0,4.86,3.0,[.40,.365,.327],1);
     const elevation = item.lift ?? 0;
-    box(x,1.62+elevation,z,.17,3.23,2.68,type === "exit" ? [.25,.24,.16] : iron,1);
+    box(x,1.62+elevation,z,.17,3.23,2.68,iron,1);
     for (let n = -2; n <= 2; n++) box(x,1.62+elevation,z+n*.44,.2,3.18,.05,[.27,.29,.30]);
     box(x-.126,3.0+elevation,z,.09,.12,.83,passage && !item.open ? red : green,3);
     if (!passage) {
-      for (const side of [-1,1]) box(x-.45,1.52,z+side*1.34,.1,.76,.13,type === "exit" ? green : brass,3);
+      for (const side of [-1,1]) box(x-.45,1.52,z+side*1.34,.1,.76,.13,brass,3);
       plane(x-.6,.013,z,1.02,2.65,[.25,.25,.20],1);
     }
   }
@@ -426,10 +446,21 @@ function objectModel(vertices, glassVertices, item, time) {
     box(x+1.15,.84,z,.18,1.7,.18,iron);
     box(x+1.15,1.72,z,.27,.17,.27,[1,.65,.25],3);
   }
+  if (item.y) {
+    for (let i=start+1;i<vertices.length;i+=10) vertices[i] += item.y;
+    for (let i=glassStart+1;i<glassVertices.length;i+=10) glassVertices[i] += item.y;
+  }
+  if (item.side) for (let i=start;i<vertices.length;i+=10) {
+    const dx = vertices[i]-x, nx = vertices[i+6];
+    vertices[i] = x-item.side*(vertices[i+2]-z);
+    vertices[i+2] = z+item.side*dx;
+    vertices[i+6] = -item.side*vertices[i+8];
+    vertices[i+8] = item.side*nx;
+  }
 }
 
 function headHeight(type) {
-  return type === "ape" ? 1.24 : type === "spider" ? 1.45 : 1.81;
+  return type === "ape" ? 1.24 : type === "spider" ? 2.01 : 1.81;
 }
 
 function characterModel(out, actor, time) {
@@ -444,7 +475,11 @@ function characterModel(out, actor, time) {
   const body = type === "bot" ? hex(actor.color) : pale ? [.76,.74,.71] :
     type === "baby" ? [.42,.21,.56] : simian ? [.29,.22,.21] : [.47,.48,.48];
   const headY = headHeight(type);
-  const torsoY = type === "ape" ? .79 : type === "spider" ? .91 : 1.13;
+  const phase = actor.phase ?? 0;
+  const reach = actor.attack ? Math.min(1,phase/.34) : 0;
+  const open = actor.attack === "scream" ? Math.min(1,Math.max(0,(phase-.28)*9)) :
+    actor.attack === "bite" ? Math.max(0,Math.min(1,(phase-.23)*5,(.77-phase)*14)) : 0;
+  const torsoY = type === "ape" ? .79 : type === "spider" ? 1.38 : 1.13;
   const bob = Math.sin(time * (simian ? 9 : 4) + actor.home.x) * (simian ? .045 : .085);
   oval(0,torsoY,0,.34,.57,.25,body);
   oval(0,torsoY+.23,0,.4,.22,.24,body);
@@ -506,7 +541,7 @@ function characterModel(out, actor, time) {
     }
   }
   if (type === "griner") {
-    const gape = .23+.026*Math.sin(time*5);
+    const gape = .23+.026*Math.sin(time*5)+.31*open;
     box(0,headY-.057,.38,.55,gape,.09,dark);
     box(0,headY-.083-gape/2,.27,.53,.09,.33,rust);
     for (let i=-5;i<=5;i++) {
@@ -521,12 +556,13 @@ function characterModel(out, actor, time) {
       box(s*.269,headY-.027,.426,.025,.27,.02,rust);
       box(s*.175,headY-.24,.442,.033,.15,.013,rust);
     }
-  } else if (simian) {
-    box(0,headY-.078,.34,.38,.12,.075,dark);
+  } else if (simian || open) {
+    const gape = .12+.32*open;
+    oval(0,headY-.078,.34,.2,gape*.58,.052,dark);
     for (let i=0; i<7; i++) {
       const x = (i-3)*.053;
-      gem(x,headY+.002,.385,.022,.047,.021,ivory,i);
-      if (type === "miner") gem(x+.009,headY-.151,.386,.019,.04,.019,ivory,i);
+      gem(x,headY-.06+gape/2,.397,.022,.047,.021,ivory,i);
+      if (type === "miner" || open) gem(x+.009,headY-.09-gape/2,.397,.019,.04,.019,ivory,i);
     }
   }
   if (type !== "bot") {
@@ -536,15 +572,34 @@ function characterModel(out, actor, time) {
     }
     face([[-.17,torsoY+.17,.257],[.06,torsoY+.24,.257],[.11,torsoY-.18,.13],[-.045,torsoY-.13,.19]],rust,[0,0,1]);
   }
-  if (type !== "mannequin") for (const side of [-1,1]) {
+  for (const side of [-1,1]) {
     const stride = Math.sin(time*8 + side*1.6 + actor.home.z) * .17;
+    if (type === "mannequin") {
+      const knee = [side*.18,.46,.05+stride*.6];
+      limb([side*.15,.83,0],knee,.154,body,.102);
+      oval(...knee,.106,.106,.106,body);
+      limb(knee,[side*.19,.095,stride],.116,body,.073);
+      oval(side*.19,.084,stride+.063,.098,.087,.17,body);
+      continue;
+    }
     const shoulder = [side*.29,torsoY+.21,0];
     const elbow = [side*.51,torsoY-.06,stride];
     if (type === "miner" && side === 1) {
-      limb(shoulder,[.59,.66,.28],.105,brass);
-      for (const s of [-1,1]) limb([.59,.66,.28],[.59+s*.41,.48,.28],.14,[.61,.64,.65],0);
+      const strike = actor.attack === "pick" ? Math.min(1,Math.max(0,(phase-.5)/.22)) : 0;
+      const raise = actor.attack === "pick" ? reach : 0;
+      const hand = [.47-.35*strike,1.04+.76*raise-.36*strike,.37+.31*reach];
+      const angle = .5-.83*raise+1.6*strike;
+      const tip = [hand[0],hand[1]+.72*Math.cos(angle),hand[2]+.72*Math.sin(angle)];
+      limb(shoulder,hand,.16,body,.1);
+      oval(...hand,.13,.14,.12,body);
+      limb([hand[0],hand[1]-.22*Math.cos(angle),hand[2]-.22*Math.sin(angle)],tip,.052,brass);
+      for (const s of [-1,1]) limb(tip,[tip[0]+s*.41,tip[1]-.14,tip[2]],.115,[.61,.64,.65],0);
     } else {
-      const hand = [side*.49,type === "ape" ? .13 : torsoY-.48,.26+stride];
+      const rest = type === "ape" ? .13 : torsoY-.48;
+      const hand = [side*(.49-.19*reach),rest+(headY-.19-rest)*reach,
+        (.26+stride)*(1-reach)+.68*reach];
+      elbow[1] += .35*reach;
+      elbow[2] += .32*reach;
       limb(shoulder,elbow,.19,body,.126);
       limb(elbow,hand,.14,body,.094);
       oval(...hand,.123,.155,.132,body);

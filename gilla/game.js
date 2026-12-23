@@ -70,7 +70,9 @@ function effect(kind) {
   const settings = {
     glass: [.27, .49, 1050, 130, 2700],
     boom: [.67, .85, 104, 35, 510],
-    scream: [.57, .70, 260, 53, 2000],
+    scream: [.92, .70, 380, 72, 2000],
+    bite: [.34, .82, 145, 30, 1200],
+    pick: [.49, .85, 1540, 94, 4300],
     fall: [.49, .45, 70, 32, 235],
     button: [.18, .18, 188, 72, 320],
     splash: [.10, .15, 140, 50, 900],
@@ -191,7 +193,7 @@ function toMenu() {
 }
 
 function spawn() {
-  player = {...level.spawn, pitch: 0, height: 0, velocity: 0, stamina: 1, step: 0, swing: 0, safeUntil: time + 2.2};
+  player = {...level.spawn, pitch: 0, height: floorAt(level,level.spawn.x,level.spawn.z), velocity: 0, stamina: 1, step: 0, swing: 0, safeUntil: time + 2.2};
   if (round.role === "griner") {
     const griner = level.actors.find(actor => actor.type === "griner");
     player.x = griner.x;
@@ -257,7 +259,7 @@ function start(mode, role = "explorer") {
   }
   time = 0;
   $("#swatch").replaceChildren();
-  round = {mode, role, tokens: 4, owned: new Set(), dynamite: 0, left: 80, caught: 0, screamAt: 0, crossedWater: false};
+  round = {mode, role, tokens: 10, owned: new Set(), dynamite: 0, left: 80, caught: 0, screamAt: 0, crossedWater: false};
   enterLevel(mode === "normal" ? "prison" : "maze");
   tell(mode === "normal" ? "E au tableau pour la couleur, au stand pour la dynamite et les accessoires." :
     role === "griner" ? `F pour hurler et les figer. ${touchQuery.matches ? "E" : "X ou clic gauche"} pour les dévorer.` : "Tenez 80 secondes face au Griner.", 6);
@@ -426,7 +428,7 @@ function shopPanel(item) {
   viewState("pause");
   if (!item.visited) {
     item.visited = true;
-    round.tokens += 2;
+    round.tokens += 4;
   }
   const shop = document.createElement("div");
   shop.className = "shop";
@@ -436,7 +438,7 @@ function shopPanel(item) {
     <g fill="#382928" stroke="#efcd9b" stroke-width="5" stroke-dasharray="5 3">
     <circle cx="20" cy="30" r="10"/><circle cx="40" cy="30" r="10"/></g></svg>
     <div class="balance" aria-live="polite"></div><div class="shelf"></div>
-    <small>+2 jetons par nouveau stand · Accessoires et pioches décoratifs</small>`;
+    <small>+4 jetons par nouveau stand · Accessoires et pioches décoratifs</small>`;
   const shelf = shop.querySelector(".shelf");
   function refresh() {
     shop.querySelector(".balance").textContent = `${round.tokens} jetons · Dynamite × ${round.dynamite}`;
@@ -482,7 +484,7 @@ function facing(item) {
 
 const interactText = {
   palette: "Choisir sa couleur", shop: "Ouvrir le comptoir", button: "Appuyer sur le bouton rouge",
-  lift: "Prendre l’ascenseur", hole: "Sauter dans le trou", exit: "Ouvrir la sortie", bot: "Dévorer le survivant"
+  lift: "Prendre l’ascenseur", hole: "Sauter dans le trou", bot: "Dévorer le survivant"
 };
 
 function nearby() {
@@ -525,10 +527,7 @@ function interact(item) {
     break;
   case "hole":
     effect("fall");
-    descend("maze", "Le trou débouche sur les Backrooms. Cherchez une porte éclairée en vert.");
-    break;
-  case "exit":
-    finish(true, "Vous êtes sorti des Backrooms.");
+    descend("maze", "Backrooms · Chassez le mannequin et le singe-araignée à la dynamite.");
     break;
   case "bot":
     capture(item);
@@ -556,9 +555,9 @@ function addParticles(x,y,z, count, color) {
 
 function breakGlass(item) {
   item.open = true;
-  addParticles(item.x,1.55,item.z,27,[.48,.76,.85]);
+  addParticles(item.x,item.y+1.55,item.z,27,[.48,.76,.85]);
   effect("glass");
-  tell(itemCount("glass") === 2 ? "Les deux vitres sont brisées. Les boutons rouges sont actifs." : "Vitres brisées · 1 / 2");
+  tell(itemCount("glass") === 2 ? "Sautez du caillebotis pour atteindre les trois portes." : "Suivez la passerelle et traversez l’autre vitre en courant.");
 }
 
 function action() {
@@ -601,14 +600,15 @@ function updateEffects(dt) {
       charge.vz *= -.24;
     }
     charge.vy -= 9*dt;
-    charge.y = Math.max(.12, charge.y + charge.vy*dt);
-    if (charge.y === .12) {
+    const ground = floorAt(level,charge.x,charge.z)+.12;
+    charge.y = Math.max(ground, charge.y + charge.vy*dt);
+    if (charge.y === ground) {
       charge.vx *= .94;
       charge.vz *= .94;
     }
     if (charge.timer > 0) continue;
     bursts.push({x:charge.x, y:charge.y, z:charge.z, life:.59});
-    addParticles(charge.x,.45,charge.z,26,[1,.43,.12]);
+    addParticles(charge.x,charge.y+.33,charge.z,26,[1,.43,.12]);
     effect("boom");
     let hits = 0;
     for (const actor of level.actors) {
@@ -644,11 +644,12 @@ function walk(dt) {
   if (level.id === "mine") round.crossedWater = player.x >= 10*TILE;
   const sprint = (keys.has("ShiftLeft") || keys.has("ShiftRight")) && player.stamina > .06 && length > .1 && !swimming;
   player.stamina = clamp(player.stamina + dt*(sprint ? -.22 : .32),0,1);
-  if (taps.has("Space") && player.height === 0 && !swimming && round.role !== "griner") player.velocity = 4.65;
-  if (player.height > 0 || player.velocity > 0) {
+  const floor = floorAt(level,player.x,player.z);
+  if (taps.has("Space") && player.height === floor && !swimming && round.role !== "griner") player.velocity = 4.65;
+  if (player.height > floor || player.velocity > 0) {
     player.velocity -= dt*12.7;
-    player.height = Math.max(0,player.height+player.velocity*dt);
-    if (!player.height) player.velocity = 0;
+    player.height = Math.max(floor,player.height+player.velocity*dt);
+    if (player.height === floor) player.velocity = 0;
   }
   if (!blocked(level,player.x,player.z,.42,true)) player.lastGround = {x:player.x,z:player.z};
   let moved = 0;
@@ -665,18 +666,24 @@ function walk(dt) {
       }
     }
     const before = {x: player.x, z: player.z};
-    const canWalk = (x,z) => !blocked(level,x,z) && !level.objects.some(item =>
-      item.type === "shop" && Math.abs(x-item.x)<.72 && Math.abs(z-item.z)<1.17);
+    const canWalk = (x,z) => {
+      const next = floorAt(level,x,z);
+      if (next > player.height || blocked(level,x,z)) return false;
+      if (next < floor && (itemCount("glass") < 2 || player.height <= floor)) return false;
+      return !level.objects.some(item =>
+        item.type === "shop" && Math.abs(x-item.x)<.72 && Math.abs(z-item.z)<1.17);
+    };
     if (canWalk(player.x+dx,player.z)) player.x += dx;
     if (canWalk(player.x,player.z+dz)) player.z += dz;
+    if (floor && !floorAt(level,player.x,player.z)) messageUntil = time;
     moved = distance(before,player);
     player.step += moved;
-    if (player.step >= 2.0 && player.height < .03) {
+    if (player.step >= 2.0 && player.height === floor) {
       player.step %= 2.0;
       effect(swimming ? "splash" : "step");
     }
   }
-  const amplitude = moved && !player.height && !reducedMotion.matches ? Math.sin(player.step*Math.PI) : 0;
+  const amplitude = moved && player.height === floor && !reducedMotion.matches ? Math.sin(player.step*Math.PI) : 0;
   player.swing += (amplitude-player.swing)*Math.min(1,dt*14);
   const ground = tileAt(level,player.x,player.z);
   if (ground === "!" && player.height < .16) die(null);
@@ -788,20 +795,34 @@ function updateActors(dt) {
 function die(actor) {
   if (state !== "playing") return;
   death = {actor, hat:round.hat, x:player.x, z:player.z, started: performance.now(), color:PALETTE[colorIndex][1]};
-  effect(actor ? "scream" : "fall");
+  if (actor && actor.type !== "baby") {
+    const attacks = actor.type === "miner" ? ["bite","scream","pick"] : ["bite","scream"];
+    death.attack = attacks[Math.floor(Math.random()*attacks.length)];
+    effect("step");
+  } else effect(actor ? "scream" : "fall");
+  deathFrame = actor ? 0 : undefined;
   // En solo, garder la souris verrouillée pour reprendre dès la réapparition.
   clearControls();
   viewState("death");
 }
 
 function updateDeath(now) {
-  const duration = death.actor ? 740 : 900;
+  const duration = death.attack ? 1550 : death.actor ? 740 : 900;
   const elapsed = now - death.started;
   if (elapsed < duration) {
     const flash = $("#flash");
     const jolt = elapsed / duration;
     flash.style.background = death.actor ? "#570902" : "#000";
     flash.style.opacity = death.actor ? String(.56 * (1-jolt)) : String(clamp(2*jolt,.05,1));
+    if (death.attack) {
+      const impact = death.attack === "scream" ? .39 : .72;
+      if (!death.hit && jolt >= impact) {
+        effect(death.attack);
+        death.hit = true;
+      }
+      flash.style.background = death.attack === "bite" ? "#100000" : "#570902";
+      flash.style.opacity = clamp((jolt-impact)*4,0,.92);
+    }
     if (death.actor) deathFrame = jolt;
     return;
   }
@@ -821,7 +842,8 @@ function updateDeath(now) {
     charges = [];
     spawn();
     viewState("playing");
-    tell(death.actor ? `${death.actor.name} vous a attrapé. Retour au début de la zone.` : "Retour au début de la zone.", 5);
+    const cause = {bite:"vous a dévoré",scream:"vous a hurlé dessus",pick:"vous a donné un coup de pioche"};
+    tell(death.actor ? `${death.actor.name} ${cause[death.attack] ?? "vous a attrapé"}. Retour au début de la zone.` : "Retour au début de la zone.", 5);
   }
   death = null;
 }
@@ -846,11 +868,13 @@ function objective() {
   if (level.id === "prison") {
     const glass = itemCount("glass"), doors = itemCount("door");
     if (glass < 2) return `Brisez les vitres en courant · ${glass} / 2`;
+    if (floorAt(level,player.x,player.z)) return touchQuery.matches ? "Sautez de la passerelle" : "Sautez de la passerelle · Espace";
     if (doors < 3) return `Ouvrez les portes métalliques · ${doors} / 3`;
     return "Prenez l’ascenseur vers la mine";
   }
   if (level.id === "mine") return round.crossedWater ? "Repérez le trou au fond de la grotte" : "Nagez jusqu’à la grotte aux cristaux";
-  return "Trouvez la sortie du labyrinthe";
+  const remaining = level.actors.filter(actor => actor.active).length;
+  return remaining ? "Chassez les monstres · " + remaining + " en vie" : "Explorez librement les Backrooms";
 }
 
 function updateHud(target) {
@@ -875,7 +899,7 @@ function updateHud(target) {
 }
 
 function draw() {
-  const vertices = [], glass = [];
+  const vertices = [], glass = [], attacker = [];
   const swimming = tileAt(level,player.x,player.z) === "~";
   const camera = {...player, y:(swimming ? .72+.07*Math.sin(time*4) : 1.64) + player.height + Math.sin(player.step*Math.PI)*.036};
   if (deathFrame !== undefined && death?.actor) {
@@ -884,10 +908,17 @@ function draw() {
     const turn = Math.atan2(Math.sin(angle-player.yaw),Math.cos(angle-player.yaw));
     camera.yaw += turn;
     camera.pitch = 0;
-    const zoom = actor.scale*(reducedMotion.matches ? 1.15 : .83+.58*(1-deathFrame)**3);
+    const t = deathFrame;
+    const grab = clamp(t/.38,0,1);
+    const bite = death.attack === "bite" ? clamp((t-.48)/.26,0,1) : 0;
+    const shake = death.attack === "scream" && t>.39 ? .026*Math.sin(t*92) : 0;
+    if (!reducedMotion.matches) camera.pitch = shake;
+    const zoom = actor.scale*(reducedMotion.matches ? 1.15 : death.attack === "pick"
+      ? 2.26-.29*grab-.56*clamp((t-.53)/.19,0,1) : 1.62-.69*grab-.39*bite);
     camera.x = actor.x-Math.sin(angle)*zoom;
     camera.z = actor.z-Math.cos(angle)*zoom;
-    camera.y = headHeight(actor.type)*actor.scale;
+    const lift = death.attack === "pick" ? .32*grab*(1-clamp((t-.52)/.2,0,1)) : 0;
+    camera.y = (headHeight(actor.type)-.1-.33*(1-grab)+lift)*actor.scale;
   }
   const mapDistance = level.range + 5;
   for (const item of level.objects) {
@@ -896,7 +927,7 @@ function draw() {
   for (const actor of level.actors) {
     if (actor.active && distance(camera,actor) < mapDistance) {
       if (death?.actor === actor && deathFrame !== undefined) {
-        characterModel(vertices,{...actor,angle:camera.yaw+Math.PI},time);
+        characterModel(attacker,{...actor,angle:camera.yaw+Math.PI,attack:death.attack,phase:deathFrame},time+deathFrame);
       } else {
         characterModel(vertices,actor,time);
       }
@@ -966,7 +997,7 @@ function draw() {
       vertices[i+2] = camera.z+forward*cos-x*sin;
     }
   }
-  renderer.draw(camera,time,vertices,glass,bursts.at(-1));
+  renderer.draw(camera,time,vertices,glass,bursts.at(-1),attacker);
 }
 
 let titleFrame = -Infinity;

@@ -1,6 +1,10 @@
 "use strict";
 
 const TILE = 3;
+const DECK = 2.2;
+function floorAt(level, x, z) {
+  return level.id === "prison" && (x < 10*TILE || tileAt(level,x,z) === "=") ? DECK : 0;
+}
 const center = cell => (cell + .5) * TILE;
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const point = (column, row) => ({x: center(column), z: center(row)});
@@ -12,13 +16,13 @@ const LEVELS = {
 };
 
 const CREATURES = {
-  griner: {name: "Le Griner", speed: 3.6, scale: 1.15},
+  griner: {name: "Le Griner", speed: 3.6, scale: 1.34},
   baby: {name: "Le bébé singe", speed: 5.25, scale: .54},
   angel: {name: "L’ange pleureur", speed: 4.1, scale: 2.05},
-  ape: {name: "Le singe à quatre pattes", speed: 3.85, scale: .89},
+  ape: {name: "Le singe à quatre pattes", speed: 3.85, scale: 1.51},
   miner: {name: "Le singe de la mine", speed: 4.2, scale: 1.29},
-  mannequin: {name: "Le mannequin blanc", speed: 3.5, scale: 1.15},
-  spider: {name: "Le singe-araignée", speed: 4.7, scale: 1.08},
+  mannequin: {name: "Le mannequin blanc", speed: 3.5, scale: 1.34},
+  spider: {name: "Le singe-araignée", speed: 4.7, scale: 1.18},
   bot: {name: "Survivant", speed: 3.8, scale: .78}
 };
 
@@ -28,7 +32,7 @@ const PALETTE = [
 ];
 
 function makeLevel(id, versus = false, role = "explorer") {
-  const size = id === "prison" ? [25, 19] : id === "mine" ? [25, 17] : [25, 21];
+  const size = id === "prison" ? [29, 19] : id === "mine" ? [25, 17] : [25, 21];
   const [width, depth] = size;
   const cells = Array.from({length: depth}, (_, row) => Array.from({length: width}, (_, col) =>
     row === 0 || col === 0 || row === depth - 1 || col === width - 1 ? "#" : "."));
@@ -40,6 +44,7 @@ function makeLevel(id, versus = false, role = "explorer") {
   };
   const object = (type, col, row, detail = {}) => {
     const item = {type, col, row, ...point(col, row), ...detail};
+    item.y = floorAt(level,item.x,item.z);
     level.objects.push(item);
     return item;
   };
@@ -62,26 +67,42 @@ function makeLevel(id, versus = false, role = "explorer") {
       paint(9, row, 1, 1, ".");
       object("glass", 9, row);
     }
-    paint(12, 3, 2, 1);
-    paint(12, 15, 2, 1);
-    paint(16, 1, 1, 17);
-    for (const [index, row] of [4, 9, 14].entries()) {
-      paint(16, row, 1, 1, ".");
-      object("door", 16, row, {number: index + 1});
-      object("button", 15, row, {door: index + 1, x: center(16) - .42, z: center(row) - 1.19});
+    // La passerelle relie les deux fenêtres au-dessus du hall.
+    paint(10, 6, 2, 7, "=");
+    for (const row of [5,13]) {
+      paint(10,row,10,1);
+      paint(15,row,1,1,".");
     }
-    paint(19, 5, 2, 1);
-    paint(19, 13, 2, 1);
+    paint(19,1,1,17);
+    paint(19,9,1,1,".");
+    for (const [index,[col,row,side]] of [[15,13,1],[19,9,0],[15,5,-1]].entries()) {
+      object("door",col,row,{number:index+1,side});
+      object("button",col,row,{door:index+1,side,
+        x:center(col)-(side ? 1.19 : .42), z:center(row)-(side ? side*.42 : 1.19)});
+    }
+    // Deux ailes avec annexes, puis un sas et deux salles autour de l’ascenseur.
+    for (const row of [1,14]) {
+      paint(14,row,1,4);
+      paint(14,row+1,1,1,".");
+    }
+    for (const row of [5,13]) {
+      paint(20,row,8,1);
+      paint(25,row,1,1,".");
+    }
+    paint(23,6,1,7);
+    paint(23,8,1,2,".");
     object("palette", 4, 9, {z: center(9) + 2.05});
     object("shop", 7, 9);
     object("shop", 13, 9);
+    object("shop", 12, 3);
+    object("shop", 12, 15);
     object("shop", 21, 14);
-    object("lift", 23, 9, {x: center(23) + .98});
-    actor("griner", 13, 5);
-    actor("baby", 14, 14);
-    actor("angel", 20, 7);
-    actor("ape", 21, 15);
-    lights([3, 7, 12, 15, 20, 23], [4, 9, 14]);
+    object("lift", 27, 9, {x: center(27) + .98});
+    actor("griner", 17, 7);
+    actor("baby", 16, 15);
+    actor("angel", 17, 3);
+    actor("ape", 21, 11);
+    lights([3, 7, 12, 16, 21, 26], [3, 9, 15]);
   }
 
   if (id === "mine") {
@@ -135,7 +156,6 @@ function makeLevel(id, versus = false, role = "explorer") {
       object("shop", 4, 10);
       object("shop", 11, 8);
       object("shop", 19, 16);
-      object("exit", 23, 18, {x: center(23) + .98});
       actor("mannequin", 8, 9);
       actor("spider", 18, 15);
     }
@@ -150,11 +170,11 @@ function tileAt(level, x, z) {
 function blocked(level, x, z, radius = .28, avoidPits = false) {
   for (const dx of [-radius, radius]) for (const dz of [-radius, radius]) {
     const tile = tileAt(level, x + dx, z + dz);
-    if (tile === "#" || (avoidPits && (tile === "!" || tile === "O"))) return true;
+    if (tile === "#" || (avoidPits && (tile === "!" || tile === "O" || floorAt(level,x+dx,z+dz) > 0))) return true;
   }
   return level.objects.some(item => {
     if (item.open || (item.type !== "glass" && item.type !== "door")) return false;
-    return Math.abs(x - item.x) < radius + .125 && Math.abs(z - item.z) < radius + 1.5;
+    return Math.abs(x - item.x) < radius + (item.side ? 1.5 : .125) && Math.abs(z - item.z) < radius + (item.side ? .125 : 1.5);
   });
 }
 
