@@ -48,7 +48,9 @@ func _draw() -> void:
 		draw_circle(p,32,Color("031429de"))
 		draw_colored_polygon(PackedVector2Array([p+dir*27,p-dir*15+dir.orthogonal()*15,
 			p-dir*7,p-dir*15-dir.orthogonal()*15]),Color("ffdf40"))
-		_text(p+Vector2(-89,54),"%s   %d m" % ["RAYON" if game.escape_ray else "CIBLE", ceili(v.length())],22,Color("ffe651"))
+		_text(p+Vector2(-89,54),"RAYON   %d m" % ceili(v.length()),22,Color("ffe651"))
+		var gap := mech.position.distance_to(game.waves.boss.position)
+		_text(p+Vector2(-89,80),"DERRIÈRE   %d m" % ceili(gap),19,Color("ff835c"))
 	else:
 		_draw_boss_bar(vp)
 	_draw_bars(vp, mech)

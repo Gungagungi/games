@@ -430,6 +430,9 @@ func _process(delta: float) -> void:
 			var boss := _intro.get_parent() as DestroyerBoss
 			_end_intro()
 			GameState.running = true
+			if boss.pursuing:
+				_start_runway()
+				return
 			boss.announce()
 			_show_banner("LE DESTRUCTEUR D'UNIVERS", 2.0)
 		return
@@ -455,7 +458,12 @@ func _process(delta: float) -> void:
 
 	var enemies := get_tree().get_nodes_in_group("enemies")
 	var auto_target: Enemy = null
-	if GameState.autopilot:
+	if escape_ray != null:
+		camera.yaw = -PI/2
+		camera.pitch = -0.16
+		var forward := -touch_stick_vec.y if GameState.touch_mode else Input.get_action_strength("move_forward")
+		mech.move_dir = Vector3.RIGHT if GameState.autopilot or forward > 0.15 else Vector3.ZERO
+	elif GameState.autopilot:
 		auto_target = _autopilot(delta, enemies)
 	else:
 		mech.move_dir = _read_move()
@@ -472,9 +480,13 @@ func _process(delta: float) -> void:
 
 	if escape_ray != null:
 		var target := escape_ray.position
-		if mech.position.distance_to(target)<2.35:
+		escape_ray.visible = target.x - mech.position.x <= 44.0
+		camera.follow(delta)
+		if target.x - mech.position.x <= 2.35:
 			_finish_sequence()
-			return
+		elif GameState.smoke_test:
+			_smoke_tick(delta, enemies)
+		return
 	camera.follow(delta)
 	camera.update_aim(enemies)
 	var want_fire := _firing
@@ -583,12 +595,6 @@ func _shockwave() -> void:
 ## distances du village). Renvoie la cible sur laquelle tirer, ou null.
 func _autopilot(delta: float, enemies: Array) -> Enemy:
 	var me := Vector2(mech.position.x, mech.position.z)
-	if escape_ray != null:
-		var dest := Vector2(escape_ray.position.x,escape_ray.position.z)
-		var dir := village.seek_dir(me,dest)
-		mech.move_dir = Vector3(dir.x,0,dir.y)
-		camera.yaw = lerp_angle(camera.yaw,atan2(-dir.x,-dir.y),minf(1,delta*8))
-		return null
 	var eye := mech.center() + Vector3(0, 0.6, 0)
 	var target: Enemy = null
 	var td := INF
@@ -870,15 +876,36 @@ func _victory() -> void:
 	_overlay.visible = true
 
 func _escape() -> void:
-	escape_ray = Shapes.pivot(self,village.start_position())
-	# L'avenue traverse toute la ville. Choisir la moitié opposée au joueur.
-	escape_ray.position.x += 38.0 if mech.position.x <= escape_ray.position.x else -38.0
+	GameState.running = false
+	_firing = false
+	_release_stick()
+	hud.hide()
+	_banner_t = 0
+	var boss := waves.boss as DestroyerBoss
+	boss.position = village.start_position() - Vector3.RIGHT*8
+	boss.rotation.y = -PI/2
+	mech.position = boss.position + Vector3.RIGHT*22
+	mech._dash_time = 0
+	mech.move_dir = Vector3.ZERO
+	mech.aim_yaw = boss.rotation.y
+	mech.legs.rotation.y = mech.aim_yaw
+	mech.torso.rotation.y = mech.aim_yaw
+	camera.yaw = mech.aim_yaw
+	camera.pitch = -0.16
+	camera.follow(0.0)
+	_intro = DestroyerIntro.new()
+	boss.add_child(_intro)
+	_intro.advance(0.0,camera)
+
+func _start_runway() -> void:
+	escape_ray = Shapes.pivot(self,mech.position + Vector3.RIGHT*86)
+	escape_ray.hide()
 	var gold := Shapes.glow_mat(Color("ffdd24"),2.4)
 	Shapes.cylinder(escape_ray,0.65,78,Vector3.UP*39,gold,16)
 	for i in 3:
 		var ring := Shapes.ring(escape_ray,0.93,gold,0.12+i*0.37)
 		ring.scale = Vector3(2.3-i*0.38,0.08,2.3-i*0.38)
-	_show_banner("FUIS VERS LE RAYON DORÉ !", 2.6)
+	_show_banner("AVANCE TOUT DROIT !", 4.0)
 	AudioManager.sfx("titan_charge")
 	if GameState.smoke_test:
 		print("[smoke] fuite vers ",escape_ray.position)
@@ -892,7 +919,7 @@ func _finish_sequence() -> void:
 	_banner.hide()
 	finale = preload("res://fx/finale.gd").new()
 	finale.position = escape_ray.position
-	finale.rotation.y = PI/2 if escape_ray.position.x < village.start_position().x else -PI/2
+	finale.rotation.y = -PI/2
 	escape_ray.queue_free()
 	escape_ray = null
 	add_child(finale)

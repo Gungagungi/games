@@ -184,7 +184,7 @@ func _pace() -> float:
 
 func _behaviour(delta: float) -> void:
 	if pursuing:
-		_chase(delta,Mech.BASE_SPEED*0.74/speed)
+		_chase(delta,mech.speed*1.1/speed)
 		return
 	if _lunge > 0.0:
 		_lunge -= delta

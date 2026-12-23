@@ -100,11 +100,11 @@ func advance(dt: float) -> bool:
 				Vector3(1,ray.length(),1)),origin+ray*0.5)
 		for mat in boss._mats:
 			mat.emission = Color("ffb01c")*smoothstep(1.16,2.45,t)*2.1
-		_shot(Vector3(-2.2,3.8,-4.7+t*1.2),Vector3(0,4.0,9))
+		_shot(Vector3(-3.2,3.8,-7.2+t*1.2),Vector3(0,8.0,9))
 		return false
 	if before < 2.45:
 		beam.hide()
-		Blast.spawn(self,Vector2(0,12),6.5,Color("ffba25"))
+		Blast.spawn(self,Vector2(0,12),13.0,Color("ffba25"))
 		boss.finish()
 		gem.show()
 	var walk := smoothstep(3.55,5.75,t)
