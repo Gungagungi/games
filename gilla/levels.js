@@ -6,8 +6,8 @@ const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const point = (column, row) => ({x: center(column), z: center(row)});
 
 const LEVELS = {
-  prison: {name: "Les salles de béton", number: "01", height: 5.2, fog: [.12, .095, .08], range: 52},
-  mine: {name: "La mine", number: "02", height: 6.7, fog: [.055, .092, .105], range: 48},
+  prison: {name: "Les salles de béton", number: "01", height: 8.2, fog: [.12, .095, .08], range: 52},
+  mine: {name: "La mine", number: "02", height: 10.7, fog: [.055, .092, .105], range: 48},
   maze: {name: "Les Backrooms", number: "03", height: 3.5, fog: [.23, .169, .077], range: 39}
 };
 
@@ -27,7 +27,7 @@ const PALETTE = [
   ["Ivoire", "#d9cbb3"], ["Prune", "#a778bd"], ["Safran", "#d2a44d"]
 ];
 
-function makeLevel(id, versus = false) {
+function makeLevel(id, versus = false, role = "explorer") {
   const size = id === "prison" ? [25, 19] : id === "mine" ? [25, 17] : [25, 21];
   const [width, depth] = size;
   const cells = Array.from({length: depth}, (_, row) => Array.from({length: width}, (_, col) =>
@@ -96,7 +96,8 @@ function makeLevel(id, versus = false) {
     paint(20, 7, 2, 3, "!");
     object("dynamite", 3, 8);
     object("dynamite", 14, 11);
-    object("hole", 23, 8, {x: center(23) + .2});
+    paint(23, 8, 1, 1, "O");
+    object("hole", 23, 8);
     for (const [col, row, scale] of [[12, 5, 1.1], [13, 13, 1.3], [16, 3, 1.1], [16, 9, 1.2],
       [20, 11, 1.5], [21, 5, 1.4], [22, 7, .8], [22, 14, 1.2], [15, 15, 1.6]]) {
       object("crystal", col, row, {scale});
@@ -126,7 +127,7 @@ function makeLevel(id, versus = false) {
     paint(18, 8, 3, 1);
     lights([3, 7, 11, 15, 19, 23], [3, 7, 10, 14, 18]);
     if (versus) {
-      actor("bot", 3, 8, {color: PALETTE[1][1]});
+      if (role === "griner") actor("bot", 3, 8, {color: PALETTE[1][1]});
       actor("bot", 4, 11, {color: PALETTE[2][1]});
       actor("bot", 3, 13, {color: PALETTE[5][1]});
       actor("griner", 11, 10);
@@ -149,7 +150,7 @@ function tileAt(level, x, z) {
 function blocked(level, x, z, radius = .28, avoidPits = false) {
   for (const dx of [-radius, radius]) for (const dz of [-radius, radius]) {
     const tile = tileAt(level, x + dx, z + dz);
-    if (tile === "#" || (avoidPits && tile === "!")) return true;
+    if (tile === "#" || (avoidPits && (tile === "!" || tile === "O"))) return true;
   }
   return level.objects.some(item => {
     if (item.open || (item.type !== "glass" && item.type !== "door")) return false;

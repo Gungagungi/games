@@ -115,3 +115,21 @@ dialog dd { margin: 0; }
   h1 { font-size: clamp(58px, 17vh, 105px); margin-bottom: 12px; }
   .intro { margin-bottom: 14px; }
 }
+
+#menu {
+  background: linear-gradient(90deg, #0d0b0afc 0%, #110d0ce8 27%, #120e0c47 59%, transparent 85%),
+              linear-gradient(#0d0909b8, transparent 26%, transparent 69%, #0b0808ed);
+}
+#menu::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(transparent 0 3px, #00000014 3px 4px);
+}
+.masthead, .menu-content, .menu-footer { position: relative; }
+@media (max-width: 640px) {
+  #menu { background: linear-gradient(90deg,#0d0b0ae6,transparent),linear-gradient(#130b0b80, transparent 32%,#0d0909d9 70%); }
+  .mission { max-width: 54%; }
+  #stock { font-size: 10px; }
+}

@@ -58,13 +58,23 @@ void main() {
   }
   if (vMaterial > 1.5 && vMaterial < 2.5) {
     float wave = sin(5.5 * p.z + sin(p.x * 2.6 + uTime * 2.0)) + sin(9.0 * p.x + p.z * 3.0 - uTime * 3.0);
+    float ripple = sin(p.x*12.0+wave+uTime*2.0);
+    color += vec3(.14,.26,.29)*smoothstep(.88,1.0,ripple)*smoothstep(.2,1.7,wave);
     color += vec3(.035, .066, .078) * pow(max(0.0, wave * .5), 4.0);
   }
   if (vMaterial > 3.5 && vMaterial < 4.5) {
     float stain = noise(floor(p * vec3(6.0, 1.1, 6.0)));
-    color *= .86 + .15 * stain + .12 * abs(sin((p.x + p.z) * 10.5));
+    vec2 printUV = vec2((p.x+p.z)*2.0,p.y*1.6);
+    vec2 leaf = abs(fract(printUV)-.5);
+    float motif = abs(leaf.x + leaf.y*.68 - .30);
+    color *= .93 + .14 * stain - .22*(1.0-smoothstep(.01,.055,motif));
+    color *= .73 + .27*smoothstep(.2,1.35,p.y);
+    color *= 1.0-.17*step(.987,fract(p.x+p.z));
   }
-  if (vMaterial > 4.5) {
+  if (vMaterial > 5.5) {
+    color *= .22 + .78*smoothstep(-6.0,0.0,p.y);
+  }
+  if (vMaterial > 4.5 && vMaterial < 5.5) {
     float line = abs(fract((p.z + p.y * .67) * 1.41) - .5);
     color += vec3(.08, .11, .13) * step(.465, line);
     alpha = .31 + .21 * step(.465, line);
@@ -236,7 +246,15 @@ function mapGeometry(level) {
       }
       continue;
     }
-    const floorY = tile === "!" ? -2.9 : 0;
+    const shaft = tile === "O";
+    const floorY = shaft ? -10 : tile === "!" ? -2.9 : 0;
+    if (shaft) {
+      for (const side of [-1,1]) {
+        box(x+side*1.5,-5,z,.04,10,3,iron,6);
+        box(x,-5,z+side*1.5,3,10,.04,iron,6);
+      }
+      for (let n=1;n<10;n++) box(x+1.36,-n*.55,z,.15,.07,1.3,brass,6);
+    }
     plane(x,floorY,z,TILE,TILE,tone(floor,variation),1);
     if (tile === "!") {
       const pit = [.073,.075,.08];
@@ -264,8 +282,9 @@ function mapGeometry(level) {
   }
   for (const {x,z} of level.lights) {
     const warm = maze ? [1,.93,.58] : mine ? [.45,.78,.85] : [1,.79,.55];
-    const height = level.height - (mine && x > center(10) ? 1.42 : 0);
-    if (height < level.height) box(x,height+.71,z,.085,1.42,.085,iron);
+    const height = maze ? level.height : mine && x > center(10) ? 8.3 : 5.1;
+    if (!maze) box(x,(level.height+height)/2,z,.05,level.height-height,.05,iron);
+
     box(x,height-.12,z,maze ? 1.26 : .29,.24,mine ? .65 : 2.06,[.23,.20,.16],1);
     box(x,height-.25,z,maze ? 1.12 : .15,.045,mine ? .55 : 1.9,warm,3);
   }
@@ -273,8 +292,8 @@ function mapGeometry(level) {
     for (const row of [6, 10]) {
       for (const column of [4, 6, 8, 10]) {
         const {x,z} = point(column, row);
-        box(x,level.height-.27,z,.27,.54,2.9,[.27,.18,.11],1);
-        box(x,level.height/2,z + (row === 6 ? -1.3 : 1.3),.28,level.height,.29,[.29,.19,.12],1);
+        box(x,6.43,z,.27,.54,2.9,[.27,.18,.11],1);
+        box(x,3.35,z + (row === 6 ? -1.3 : 1.3),.28,6.7,.29,[.29,.19,.12],1);
       }
     }
   }
@@ -292,11 +311,12 @@ function objectModel(vertices, glassVertices, item, time) {
   if (type === "glass") {
     for (const side of [-1,1]) box(x,1.66,z+side*1.46,.22,3.32,.10,iron);
     box(x,3.3,z,.22,.11,3.0,iron);
-    box(x,4.27,z,3.0,1.86,3.0,[.40,.365,.327],1);
+    box(x,5.77,z,3.0,4.86,3.0,[.40,.365,.327],1);
     if (!item.open) {
       mesh(glassVertices).face([[x,.03,z-1.42],[x,.03,z+1.42],[x,3.26,z+1.42],[x,3.26,z-1.42]],
         [.28,.61,.72], [1,0,0], 5);
-      box(x,1.61,z,.04,.034,2.86,[.52,.75,.79],3);
+      for (const h of [1.46,1.60]) box(x,h,z,.04,.034,2.86,[.52,.75,.79],3);
+      for (const side of [-1,1]) box(x,2.93,z+side*.96,.05,.045,.58,[.76,.97,1],3);
     } else {
       for (let i = 0; i < 9; i++) gem(x + Math.sin(i*12)*.35,.025,z + Math.cos(i*14)*1.3,.12,.021,.095,[.33,.67,.75],i);
     }
@@ -305,7 +325,7 @@ function objectModel(vertices, glassVertices, item, time) {
     const passage = type === "door";
     for (const side of [-1,1]) box(x,1.68,z+side*1.42,.45,3.36,.18,iron);
     box(x,3.32,z,.45,.22,3.0,iron);
-    if (passage) box(x,4.27,z,3.0,1.86,3.0,[.40,.365,.327],1);
+    if (passage) box(x,5.77,z,3.0,4.86,3.0,[.40,.365,.327],1);
     const elevation = item.lift ?? 0;
     box(x,1.62+elevation,z,.17,3.23,2.68,type === "exit" ? [.25,.24,.16] : iron,1);
     for (let n = -2; n <= 2; n++) box(x,1.62+elevation,z+n*.44,.2,3.18,.05,[.27,.29,.30]);
@@ -339,7 +359,7 @@ function objectModel(vertices, glassVertices, item, time) {
     }
   }
   if (type === "hole") {
-    plane(x,.018,z,2.62,2.52,[.024,.018,.016],0);
+
     for (const side of [-1,1]) {
       box(x+side*1.34,.1,z,.16,.22,2.77,brass);
       box(x,.1,z+side*1.34,2.78,.22,.16,brass);
@@ -349,9 +369,27 @@ function objectModel(vertices, glassVertices, item, time) {
   }
 }
 
+function headHeight(type) {
+  return type === "ape" ? 1.24 : type === "spider" ? 1.45 : 1.81;
+}
+
 function characterModel(out, actor, time) {
   const offset = out.length;
   const {box, gem, face} = mesh(out);
+  // Segment articulé entre deux points, avec une extrémité effilée.
+  function limb(a,b,r,color,end=r*.7) {
+    const [dx,dy,dz] = b.map((n,i) => n-a[i]);
+    const length = Math.hypot(dx,dy,dz);
+    const horizontal = Math.hypot(dx,dz);
+    const u = horizontal ? [dz/horizontal,0,-dx/horizontal] : [1,0,0];
+    const v = [dy*u[2],dz*u[0]-dx*u[2],-dy*u[0]].map(n=>n/length);
+    const ring = [u,v,tone(u,-1),tone(v,-1)];
+    const shift = (p,n,k) => p.map((c,i)=>c+n[i]*k);
+    for (let i=0;i<4;i++) {
+      const n = ring[i], m = ring[(i+1)%4];
+      face([shift(a,n,r),shift(a,m,r),shift(b,m,end),shift(b,n,end)],tone(color,.76+i*.08),n);
+    }
+  }
   const type = actor.type;
   const pale = type === "angel" || type === "mannequin";
   const simian = ["baby","ape","miner","spider"].includes(type);
@@ -360,38 +398,77 @@ function characterModel(out, actor, time) {
   const rust = [.36,.043,.039];
   const body = type === "bot" ? hex(actor.color) : pale ? [.76,.74,.71] :
     type === "baby" ? [.42,.21,.56] : simian ? [.29,.22,.21] : [.47,.48,.48];
-  const headY = type === "ape" ? 1.24 : type === "spider" ? 1.45 : 1.81;
+  const headY = headHeight(type);
   const torsoY = type === "ape" ? .79 : type === "spider" ? .91 : 1.13;
   const bob = Math.sin(time * (simian ? 9 : 4) + actor.home.x) * (simian ? .045 : .085);
   gem(0,torsoY,0,.37,.53,.26,body,.52);
   box(0,torsoY+.14,0,.42,.49,.35,body);
-  gem(0,headY, .11,.30,.34,.31,body,.52);
+  if (type === "spider") {
+    gem(0,.94,-.63,.63,.61,.89,body,.52);
+    for (let i=0;i<4;i++) gem(0,1.32,-.35-i*.19,.41,.13,.08,rust);
+  }
+  if (type === "griner") {
+    box(0,1.36,0,.79,.32,.42,body);
+    gem(0,headY+.12,.09,.43,.42,.37,body,.52);
+    box(0,headY+.06,.14,.59,.56,.45,body);
+  } else gem(0,headY, .11,.30,.34,.31,body,.52);
   box(0,headY,.15,.41,.38,.32,body);
   if (type !== "mannequin" && type !== "griner") {
     for (const side of [-1,1]) {
-      const pupil = type === "bot" ? [.67,.84,.9] : type === "baby" && side === 1 ? [.85,.61,.8] : dark;
-      box(side*.106,headY+.077,.326,.102,.069,.056,pupil,type === "bot" ? 3 : 0);
+      const pupil = type === "bot" ? [.67,.84,.9] : type === "baby" ? (side === 1 ? [.85,.61,.8] : [.55,.19,.3]) : dark;
+      const eyeZ = type === "baby" ? .374+side*.045 : .34;
+      if (type === "baby") box(side*.106,headY+.077,eyeZ-.05,.15,.14,.092,dark);
+      box(side*.106,headY+.077,eyeZ,.102,.085,.056,pupil,type === "bot" ? 3 : 0);
+      if (type === "angel") box(side*.112,headY-.018,.319,.026,.13,.018,rust);
+      if (simian) gem(side*.265,headY,.075,.11,.14,.09,body);
     }
   }
-  if (type === "griner" || simian) {
-    box(0,headY-.078,.34,.38,type === "griner" ? .191 : .12,.075,dark);
+  if (type === "griner") {
+    const gape = .23+.026*Math.sin(time*5);
+    box(0,headY-.057,.38,.55,gape,.09,dark);
+    box(0,headY-.083-gape/2,.27,.53,.09,.33,rust);
+    for (let i=-5;i<=5;i++) {
+      const x = i*.049;
+      const fang = .067+.028*Math.cos(i*3);
+      for (const s of [-1,1]) {
+        const y = headY-.057+s*gape/2;
+        limb([x,y,.433],[x+.013*s,y-s*fang,.449],.032,ivory,0);
+      }
+    }
+    for (const s of [-1,1]) {
+      box(s*.269,headY-.027,.426,.025,.27,.02,rust);
+      box(s*.175,headY-.24,.442,.033,.15,.013,rust);
+    }
+  } else if (simian) {
+    box(0,headY-.078,.34,.38,.12,.075,dark);
     for (let i=0; i<7; i++) {
       const x = (i-3)*.053;
       gem(x,headY+.002,.385,.022,.047,.021,ivory,i);
-      if (type === "griner" || type === "miner") gem(x+.009,headY-.151,.386,.019,.04,.019,ivory,i);
+      if (type === "miner") gem(x+.009,headY-.151,.386,.019,.04,.019,ivory,i);
     }
   }
   if (type !== "bot") {
+    for (let i=0;i<5;i++) {
+      const y = torsoY+.25-i*.036;
+      box(-.12+i*.048,y,.235,.047,.09+(i%3)*.07,.03,rust);
+    }
     face([[-.17,torsoY+.17,.257],[.06,torsoY+.24,.257],[.11,torsoY-.18,.13],[-.045,torsoY-.13,.19]],rust,[0,0,1]);
   }
   if (type !== "mannequin") for (const side of [-1,1]) {
     const stride = Math.sin(time*8 + side*1.6 + actor.home.z) * .17;
+    const shoulder = [side*.29,torsoY+.21,0];
+    const elbow = [side*.51,torsoY-.06,stride];
     if (type === "miner" && side === 1) {
-      box(.47,.98,.15,.12,.87,.13,brass);
-      gem(.47,1.42,.15,.41,.115,.15,[.57,.59,.56]);
+      limb(shoulder,[.59,.66,.28],.105,brass);
+      for (const s of [-1,1]) limb([.59,.66,.28],[.59+s*.41,.48,.28],.14,[.61,.64,.65],0);
     } else {
-      gem(side*.39,torsoY, stride,.14,.33,.15,body);
-      gem(side*.46,torsoY-.31,.14+stride,.10,.26,.12,body);
+      const hand = [side*.49,type === "ape" ? .13 : torsoY-.48,.26+stride];
+      limb(shoulder,elbow,.19,body,.126);
+      limb(elbow,hand,.14,body,.094);
+      gem(...hand,.14,.14,.15,body);
+      if (type === "griner") for (let i=-1;i<=1;i++) {
+        limb([hand[0]+i*.055,hand[1],hand[2]],[hand[0]+i*.08,hand[1]-.23,hand[2]+.08],.046,rust,.014);
+      }
     }
     if (type === "angel") {
       face([[side*.23,1.6,-.19],[side*.91,1.96,-.49],[side*1.0,1.19,-.60],[side*.62,.78,-.44]],
@@ -399,12 +476,16 @@ function characterModel(out, actor, time) {
       face([[side*.31,1.47,-.20],[side*.78,1.57,-.41],[side*.57,.75,-.53],[side*.47,.88,-.43]],body,[0,.15,1]);
     }
     if (type === "spider") for (let leg = 0; leg < 4; leg++) {
-      const z = .35 - leg*.26;
-      gem(side*(.62 + stride),.57,z,.36,.15,.097,body);
-      gem(side*(.89 + stride),.35,z,.12,.32,.11,body);
+      const z = .36-leg*.43;
+      const step = Math.sin(time*9+leg*2+side*1.5);
+      const knee = [side*(1.01+.12*Math.sin(leg)),1.02+.14*step,z];
+      limb([side*.22,.83,z*.6],knee,.16,body);
+      limb(knee,[side*1.33,.06+.19*Math.max(0,step),z*1.45+.16*step],.115,rust,.02);
     }
     if (type === "ape" || type === "miner") {
-      gem(side*.23,.37,-.26-stride,.15,.34,.14,body);
+      const knee = [side*.24,.44,-.13-stride];
+      limb([side*.16,torsoY,0],knee,.18,body);
+      limb(knee,[side*.23,.1,-.26-stride],.14,body);
       box(side*.23,.11,-.21-stride,.19,.16,.3,body);
     }
     if (type === "ape") box(side*.43,.14,.27+stride,.21,.26,.27,body);
@@ -419,4 +500,27 @@ function characterModel(out, actor, time) {
     out[i+6] = normalX*cos + normalZ*sin;
     out[i+8] = normalZ*cos - normalX*sin;
   }
+}
+
+// Décor du menu, dessiné avec le même modèle que dans les salles.
+function drawTitle(renderer, canvas, time) {
+  const vertices = [];
+  const {box,plane} = mesh(vertices);
+  const ratio = canvas.clientWidth / canvas.clientHeight;
+  const x = Math.min(1.9,ratio*.84);
+  const light = [1,.19,.09];
+  plane(0,0,4,22,18,[.19,.15,.13],1);
+  box(x,2,6,12,6,.25,[.3,.19,.16],1);
+  for (const side of [-1,1]) {
+    box(x+side*1.41,2,5.6,.27,4,.34,iron);
+    box(x+side*1.24,2,5.4,.046,4,.05,light,3);
+    for (let i=0;i<5;i++) {
+      box(x+side*(1.9+i*.34),2,5.61,.12,4,.17,iron);
+    }
+  }
+  for (let i=0;i<13;i++) box(x,.27*i,5.65,2.4,.04,.14,iron);
+  box(x,3.3,5.13,2.48,.08,.2,light,3);
+  characterModel(vertices,{type:"griner",x,z:2.55,home:{x:1,z:0},scale:1.04,angle:Math.PI+.34},time);
+  const portrait = ratio < .85;
+  renderer.draw({x:0,y:portrait ? .97 : 1.5,z:portrait ? -1.1 : 0,pitch:0,yaw:0},time,vertices,[],{x,y:1.64,z:4.85,life:.82});
 }

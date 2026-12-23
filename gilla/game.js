@@ -3,6 +3,7 @@
 const $ = selector => document.querySelector(selector);
 const canvas = $("#view");
 const panel = $("#panel");
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const touchQuery = matchMedia("(pointer: coarse)");
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const keys = new Set();
@@ -29,6 +30,7 @@ let charges = [];
 let bursts = [];
 let particles = [];
 let deathFrame;
+let descent;
 let colorIndex = 0;
 let muted = false;
 try {
@@ -117,6 +119,10 @@ soundButton.addEventListener("click", () => {
 function releaseInput() {
   hadLock = false;
   if (document.pointerLockElement === canvas) document.exitPointerLock();
+  clearControls();
+}
+
+function clearControls() {
   keys.clear();
   taps.clear();
   drag = null;
@@ -159,8 +165,9 @@ function controls() {
     <dl><dt><kbd>ZQSD</kbd> <kbd>WASD</kbd></dt><dd>Se déplacer</dd>
     <dt>Souris</dt><dd>Regarder (cliquer dans le jeu ou glisser)</dd>
     <dt><kbd>⇧</kbd> <kbd>Espace</kbd></dt><dd>Courir et sauter</dd>
-    <dt><kbd>E</kbd></dt><dd>Interagir ou attraper un bot</dd>
-    <dt><kbd>F</kbd></dt><dd>Lancer une dynamite ou crier en Griner</dd>
+    <dt><kbd>E</kbd></dt><dd>Interagir</dd>
+    <dt><kbd>X</kbd> ou clic gauche</dt><dd>Dévorer un bot à portée en Griner</dd>
+    <dt><kbd>F</kbd></dt><dd>Lancer la dynamite ou hurler pour figer les bots</dd>
     <dt><kbd>Échap</kbd></dt><dd>Mettre en pause</dd></dl>
     <p>Sur écran tactile, utilisez le joystick à gauche et faites glisser la vue à droite.</p>`,
     [["Fermer"]]);
@@ -180,6 +187,7 @@ function toMenu() {
   death = null;
   $("#flash").style.opacity = 0;
   viewState("menu");
+  titleFrame = -Infinity;
 }
 
 function spawn() {
@@ -194,7 +202,7 @@ function spawn() {
 }
 
 function enterLevel(id) {
-  level = makeLevel(id, round.mode === "versus");
+  level = makeLevel(id, round.mode === "versus", round.role);
   renderer.load(level);
   player = null;
   charges = [];
@@ -210,10 +218,32 @@ function enterLevel(id) {
 }
 
 function descend(id, text) {
+  descent = {id, text, started: performance.now(), x: player.x, z: player.z};
+  clearControls();
+  viewState("descending");
+}
+
+function updateDescent(now) {
+  const {id, text, started, x, z} = descent;
+  const t = clamp((now-started)/1250, 0, 1);
+  const hole = level.objects.find(item => item.type === "hole");
+  if (hole && !reducedMotion.matches) {
+    player.x = x + (hole.x-x)*Math.min(1,t*3);
+    player.z = z + (hole.z-z)*Math.min(1,t*3);
+    player.pitch = -1.12*t;
+    player.height = -13*Math.max(0,t-.25)**2;
+  } else {
+    if (!reducedMotion.matches) player.height = -1.5*t*t;
+  }
+  $("#flash").style.background = "#000";
+  $("#flash").style.opacity = clamp(3*t-1.6,0,1);
+  if (t < 1) return;
+  $("#flash").style.opacity = 0;
+  descent = null;
   enterLevel(id);
   const flash = $("#flash");
   flash.style.background = "#000";
-  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  if (!reducedMotion.matches) {
     flash.animate([{opacity:1},{opacity:0}], {duration:640,easing:"ease-out"});
   }
   tell(text, 5);
@@ -228,8 +258,8 @@ function start(mode, role = "explorer") {
   time = 0;
   round = {mode, role, dynamite: 0, left: 80, caught: 0, screamAt: 0, crossedWater: false};
   enterLevel(mode === "normal" ? "prison" : "maze");
-  tell(mode === "normal" ? "Prenez la dynamite sur la caisse. Foncez dans les vitres en courant." :
-    role === "griner" ? "Attrapez les trois survivants avant la fin du temps." : "Tenez 80 secondes face au Griner.", 6);
+  tell(mode === "normal" ? "Choisissez votre couleur au tableau. Seule la dynamite tue les monstres." :
+    role === "griner" ? `F pour hurler et les figer. ${touchQuery.matches ? "E" : "X ou clic gauche"} pour les dévorer.` : "Tenez 80 secondes face au Griner.", 6);
   lockPointer();
 }
 
@@ -273,7 +303,7 @@ panel.addEventListener("cancel", event => {
 });
 
 const gameKeys = new Set(["KeyW","KeyA","KeyS","KeyD","KeyZ","KeyQ","ArrowUp","ArrowDown","ArrowLeft","ArrowRight",
-  "ShiftLeft","ShiftRight","Space","KeyE","KeyF"]);
+  "ShiftLeft","ShiftRight","Space","KeyE","KeyF","KeyX"]);
 window.addEventListener("keydown", event => {
   if (event.code === "Escape" && state === "playing" && document.pointerLockElement !== canvas) {
     event.preventDefault();
@@ -305,7 +335,10 @@ document.addEventListener("mousemove", event => {
 });
 canvas.addEventListener("pointerdown", event => {
   if (state !== "playing") return;
-  if (event.pointerType === "mouse") lockPointer();
+  if (event.pointerType === "mouse") {
+    if (round.role === "griner" && event.button === 0) taps.add("KeyX");
+    lockPointer();
+  }
   drag = {id: event.pointerId, x: event.clientX, y: event.clientY};
   canvas.setPointerCapture(event.pointerId);
 });
@@ -388,12 +421,12 @@ function facing(item) {
 
 const interactText = {
   palette: "Choisir sa couleur", dynamite: "Prendre la dynamite", button: "Appuyer sur le bouton rouge",
-  lift: "Prendre l’ascenseur", hole: "Sauter dans le trou", exit: "Ouvrir la sortie", bot: "Attraper le survivant"
+  lift: "Prendre l’ascenseur", hole: "Sauter dans le trou", exit: "Ouvrir la sortie", bot: "Dévorer le survivant"
 };
 
 function nearby() {
   if (round.role === "griner") {
-    return level.actors.filter(actor => actor.active && actor.type === "bot" && distance(player, actor) < 1.65 && facing(actor))
+    return level.actors.filter(actor => actor.active && actor.type === "bot" && distance(player, actor) < 1.85 && facing(actor) && clearLine(player,actor))
       .sort((a,b) => distance(player,a) - distance(player,b))[0];
   }
   return level.objects.filter(item => interactText[item.type] && !item.open && !item.used &&
@@ -485,6 +518,7 @@ function action() {
     if (stunned) tell(stunned === 1 ? "Un survivant se fige." : "Les survivants proches se figent.");
     return;
   }
+  if (round.mode === "versus") return;
   if (!round.dynamite) {
     tell("Il vous faut de la dynamite.");
     return;
@@ -549,7 +583,7 @@ function walk(dt) {
   player.yaw += (Number(keys.has("ArrowRight")) - Number(keys.has("ArrowLeft"))) * 1.65 * dt;
   const length = Math.hypot(forward,lateral);
   const swimming = tileAt(level,player.x,player.z) === "~";
-  if (swimming) round.crossedWater = true;
+  if (level.id === "mine") round.crossedWater = player.x >= 10*TILE;
   const sprint = (keys.has("ShiftLeft") || keys.has("ShiftRight")) && player.stamina > .06 && length > .1 && !swimming;
   player.stamina = clamp(player.stamina + dt*(sprint ? -.22 : .32),0,1);
   if (taps.has("Space") && player.height === 0 && !swimming && round.role !== "griner") player.velocity = 4.65;
@@ -558,6 +592,7 @@ function walk(dt) {
     player.height = Math.max(0,player.height+player.velocity*dt);
     if (!player.height) player.velocity = 0;
   }
+  if (!blocked(level,player.x,player.z,.42,true)) player.lastGround = {x:player.x,z:player.z};
   if (length > .01) {
     const stride = (swimming ? 3.2 : round.role === "griner" ? (sprint ? 8.3 : 6.05) : (sprint ? 8.5 : 5.2)) * dt;
     const dx = (Math.sin(player.yaw)*forward + Math.cos(player.yaw)*lateral) / Math.max(1,length) * stride;
@@ -579,7 +614,9 @@ function walk(dt) {
       effect(swimming ? "splash" : "step");
     }
   }
-  if (tileAt(level,player.x,player.z) === "!" && player.height < .16) die(null);
+  const ground = tileAt(level,player.x,player.z);
+  if (ground === "!" && player.height < .16) die(null);
+  if (ground === "O" && player.height < .16) interact(level.objects.find(item => item.type === "hole"));
 }
 
 function patrol(actor) {
@@ -630,9 +667,11 @@ function moveActor(actor, target, speed, dt) {
 function capture(actor) {
   actor.active = false;
   round.caught++;
+  addParticles(actor.x,1.3,actor.z,24,[.56,.025,.02]);
+  if (round.role === "griner") round.biteUntil = time + .46;
   effect("scream");
-  if (round.caught === 3) finish(round.role === "griner", "Le Griner a attrapé les trois survivants.");
-  else tell(`Survivants attrapés · ${round.caught} / 3`);
+  if (round.caught === 3) finish(round.role === "griner", "Le Griner a dévoré les trois survivants.");
+  else tell(`Survivants dévorés · ${round.caught} / 3`);
 }
 
 function updateActors(dt) {
@@ -686,7 +725,8 @@ function die(actor) {
   if (state !== "playing") return;
   death = {actor, x:player.x, z:player.z, started: performance.now(), color:PALETTE[colorIndex][1]};
   effect(actor ? "scream" : "fall");
-  releaseInput();
+  // En solo, garder la souris verrouillée pour reprendre dès la réapparition.
+  clearControls();
   viewState("death");
 }
 
@@ -707,6 +747,10 @@ function updateDeath(now) {
     finish(false, death.actor ? `${death.actor.name} vous a attrapé.` : "Vous avez été éliminé.");
   } else {
     corpse = {...death, until:time+27};
+    if (tileAt(level,corpse.x,corpse.z) === "!") {
+      // Le corps reste visible au bord du gouffre.
+      Object.assign(corpse,player.lastGround);
+    }
     for (const actor of level.actors) {
       Object.assign(actor,actor.home,{planAt:0,target:null,path:null});
     }
@@ -733,8 +777,8 @@ function setText(selector, value) {
 
 function objective() {
   if (round.mode === "versus") return round.role === "griner"
-    ? `Attrapez les survivants · ${round.caught} / 3`
-    : `Échappez au Griner · ${3-round.caught} alliés restants`;
+    ? `Dévorez les survivants · ${round.caught} / 3`
+    : `Échappez au Griner · Alliés · ${2-round.caught} / 2`;
   if (level.id === "prison") {
     const glass = itemCount("glass"), doors = itemCount("door");
     if (glass < 2) return `Brisez les vitres en courant · ${glass} / 2`;
@@ -752,8 +796,12 @@ function updateHud(target) {
   const timer = `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,"0")}`;
   setText("#stock", round.mode === "versus" ? timer : `Dynamite × ${round.dynamite}`);
   setText("#notice", time < messageUntil ? message : "");
-  setText("#prompt", target ? `E · ${interactText[target.type]}` : "");
+  const key = target?.type === "bot" && !touchQuery.matches ? "X" : "E";
+  setText("#prompt", target ? `${key} · ${interactText[target.type]}` : "");
   const monster = round.role === "griner";
+  $('[data-key="Space"]').hidden = monster;
+  $('[data-key="KeyF"]').hidden = !monster && round.mode === "versus";
+  $('[data-key="KeyE"]').hidden = !monster && round.mode === "versus";
   $("#swatch").style.background = monster ? "#97938f" : PALETTE[colorIndex][1];
   $("#stamina").style.transform = `scaleX(${monster ? 1-clamp((round.screamAt-time)/7,0,1) : player.stamina})`;
   setText("#meter-label", monster ? "CRI" : "ENDURANCE");
@@ -765,16 +813,17 @@ function updateHud(target) {
 function draw() {
   const vertices = [], glass = [];
   const swimming = tileAt(level,player.x,player.z) === "~";
-  const camera = {...player, y:(swimming ? .93 : 1.64) + player.height + Math.sin(player.step*Math.PI)*.036};
+  const camera = {...player, y:(swimming ? .72+.07*Math.sin(time*4) : 1.64) + player.height + Math.sin(player.step*Math.PI)*.036};
   if (deathFrame !== undefined && death?.actor) {
     const actor = death.actor;
     const angle = Math.atan2(actor.x-player.x,actor.z-player.z);
     const turn = Math.atan2(Math.sin(angle-player.yaw),Math.cos(angle-player.yaw));
     camera.yaw += turn;
-    camera.pitch *= .28;
-    camera.x = actor.x-Math.sin(angle)*(.88+deathFrame*.59);
-    camera.z = actor.z-Math.cos(angle)*(.88+deathFrame*.59);
-    camera.y = actor.type === "baby" ? 1.0 : 1.67;
+    camera.pitch = 0;
+    const zoom = actor.scale*(reducedMotion.matches ? 1.15 : .83+.58*(1-deathFrame)**3);
+    camera.x = actor.x-Math.sin(angle)*zoom;
+    camera.z = actor.z-Math.cos(angle)*zoom;
+    camera.y = headHeight(actor.type)*actor.scale;
   }
   const mapDistance = level.range + 5;
   for (const item of level.objects) {
@@ -790,25 +839,41 @@ function draw() {
     }
   }
   if (corpse) {
-    const ghost = {...corpse, type:"bot", home:corpse, angle:0, scale:.69};
+    const fade = clamp((corpse.until-time)/2,0,1);
+    const ghost = {...corpse, type:"bot", home:corpse, angle:0, scale:.69*fade};
     const start = vertices.length;
     characterModel(vertices,ghost,time);
     for (let i=start; i<vertices.length; i+=10) {
       const y = vertices[i+1];
       vertices[i+1] = Math.max(.03,(vertices[i+2]-corpse.z)*.59+.20);
-      vertices[i+2] = corpse.z+y-.82;
+      vertices[i+2] = corpse.z+(y-.82*fade)*.65;
     }
   }
   const {box,gem} = mesh(vertices);
   for (const charge of charges) box(charge.x,charge.y,charge.z,.28,.14,.16,[.93,.11,.08],3);
   for (const p of particles) gem(p.x,p.y,p.z,.033+p.life*.063,.044+p.life*.063,.06,p.color,p.life,3);
-  if (state === "playing" && round.role !== "griner") {
-    const color = hex(PALETTE[colorIndex][1]);
+  if (state === "playing") {
+    const hunter = round.role === "griner";
+    const color = hunter ? [.53,.51,.49] : hex(PALETTE[colorIndex][1]);
+    const bite = Math.sin(Math.PI*clamp(((round.biteUntil ?? 0)-time)/.46,0,1));
     const sin = Math.sin(camera.yaw), cos = Math.cos(camera.yaw);
     const pitchSin = Math.sin(camera.pitch), pitchCos = Math.cos(camera.pitch);
     const start = vertices.length;
+    if (bite > 0) {
+      // Les deux rangées de dents se referment dans le champ de vision.
+      for (const side of [-1,1]) for (let i=-7;i<=7;i++) {
+        const y = side*(.62-.5*bite);
+        gem(i*.087,y,.52,.057,.12+.03*Math.sin(i*3),.06,[.83,.72,.56],0,3);
+      }
+    }
     for (const side of [-1,1]) {
-      const handY = -.51+side*Math.sin(player.step*3.14)*.034;
+      const handY = swimming ? -.41+side*Math.sin(player.step*3.14)*.15 : -.51+side*Math.sin(player.step*3.14)*.034;
+      if (hunter) {
+        const x = side*(.48-.24*bite);
+        gem(x,handY+.15*bite,.86,.14,.16,.29,color);
+        for (let i=-1;i<=1;i++) gem(x+i*.059,handY+.15+.15*bite,.96,.04,.16,.05,[.45,.09,.07]);
+        continue;
+      }
       box(side*.48,handY,.84,.115,.115,.30,tone(color,.58),3);
       box(side*.48,handY+.017,1.005,.121,.113,.146,tone(color,.92),3);
     }
@@ -823,22 +888,31 @@ function draw() {
   renderer.draw(camera,time,vertices,glass,bursts.at(-1));
 }
 
+let titleFrame = -Infinity;
 let previous = performance.now();
 function loop(now) {
   const dt = clamp((now - previous) / 1000,0,.045);
   previous = now;
+  if (state === "menu" && renderer && now-titleFrame > 65) {
+    if (titleFrame === -Infinity) renderer.load({id:"title",depth:0,lights:[],fog:[.04,.02,.02],range:14});
+    titleFrame = now;
+    drawTitle(renderer,canvas,reducedMotion.matches ? 0 : now/1000);
+  }
   if (state === "playing") {
     time += dt;
     walk(dt);
     if (state === "playing") {
       const target = nearby();
-      if (taps.has("KeyE")) interact(target);
+      if (taps.has("KeyE") || (round.role === "griner" && taps.has("KeyX"))) interact(target);
       if (state === "playing" && taps.has("KeyF")) action();
       if (state === "playing") updateEffects(dt);
       if (state === "playing") updateActors(dt);
       if (state === "playing") updateHud(nearby());
     }
     taps.clear();
+    draw();
+  } else if (state === "descending") {
+    updateDescent(now);
     draw();
   } else if (state === "death") {
     updateDeath(now);
