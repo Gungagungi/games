@@ -31,7 +31,7 @@ Les scénarios de vérification se lancent avec `./scripts/check.sh`.
 
 ## Piloter dans Éclipse
 
-Au lancement, choisissez la vue extérieure ou le cockpit panoramique. Les deux conservent le même champ de vision. Dans le cockpit, **C** libère ou reprend le pointeur. Le bouton noir éjecte le pilote. La partie continue à pied avec 20 PV et un pistolet laser. Les autres boutons sont décoratifs. Sur écran tactile, touchez directement le bouton noir pour l’activer.
+Au lancement, choisissez la vue extérieure ou le cockpit panoramique. Les deux conservent le même champ de vision. Dans le cockpit, **C** libère ou reprend le pointeur. Dans les deux vues, **Y** éjecte le pilote. Le bouton noir du cockpit fait de même. Le pilote de la cinématique finale continue à pied avec 20 PV et un pistolet laser. Les autres boutons sont décoratifs. Sur écran tactile, touchez directement le bouton noir pour l’activer.
 
 ![Cockpit dans Chromium](apercus/cockpit.png)
 

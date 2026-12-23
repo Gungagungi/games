@@ -283,6 +283,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed:
 		GameState.touch_mode = false
+		if event.keycode == KEY_Y and not event.echo and state == State.PLAYING and GameState.running:
+			_eject()
+			return
 		if state == State.TITLE and not garage.visible and event.keycode in [KEY_ENTER, KEY_KP_ENTER]:
 			_choose_view("waves")
 			return
@@ -686,7 +689,7 @@ func _choose_view(mode: String) -> void:
 	_choosing = mode
 	_title.text = "À BORD"
 	_subtitle.text = "Choisis ta vue"
-	_body.text = "Cockpit panoramique • C pour libérer ou reprendre le curseur.\nBouton noir • Éjection à pied avec 20 PV et un pistolet laser."
+	_body.text = "Cockpit panoramique • C pour libérer ou reprendre le curseur.\nY ou bouton noir • Éjection à pied avec 20 PV et un pistolet laser."
 	_set_menu([["EXTÉRIEURE",_launch.bind(mode,false)],["COCKPIT",_launch.bind(mode,true)],
 		"|",["RETOUR",_back_to_title]])
 
@@ -1311,6 +1314,8 @@ func _version_text() -> String:
 	return "dev"
 
 func _eject() -> void:
+	if mech.pilot or not mech.alive:
+		return
 	camera.cockpit = false
 	mech.eject()
 	_capture_mouse()

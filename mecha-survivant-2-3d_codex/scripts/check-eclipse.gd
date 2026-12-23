@@ -55,6 +55,36 @@ func _initialize():
 	assert(g.mech.alive and g.mech.pilot and g.mech.hp == 20 and not g.camera.cockpit)
 	assert(g.mech.fire(g.mech.position+Vector3.FORWARD*10,.016).size()==1)
 	print("OK cockpit souris et tactile")
+	for inside in [false,true]:
+		g._back_to_title()
+		await process_frame
+		g._launch("waves",inside)
+		var key = InputEventKey.new()
+		key.keycode = KEY_Y
+		key.pressed = true
+		g._unhandled_input(key)
+		var pilot = g.mech.pilot
+		assert(pilot and g.mech.hp==20 and not g.camera.cockpit and not g.mech.torso.visible)
+		g.mech.hp = 7
+		g._unhandled_input(key)
+		assert(g.mech.hp==7 and g.mech.pilot==pilot)
+		g.mech.step(.016)
+		var shot = g.mech.fire(g.mech.position+Vector3.FORWARD*10,.016)[0]
+		assert(shot[0].is_equal_approx(g.mech.pistol.global_position))
+		var mob = load("res://actors/enemies/destroyer_robot.gd").new()
+		mob.configure({"type":"robot","max_hp":10})
+		mob.position = g.mech.position + Vector3.FORWARD*5
+		mob.mech = g.mech
+		g.add_child(mob)
+		var bolt = load("res://actors/bullet.gd").new()
+		bolt.laser = true
+		bolt.setup(shot[0],shot[1],g.mech.bullet_damage)
+		g.add_child(bolt)
+		for step in 4:
+			if not bolt.is_queued_for_deletion(): bolt._process(.01)
+		assert(not mob.alive)
+		gs.touch_mode = true
+	print("OK Y dans les deux vues, sans soin répété")
 	g._back_to_title()
 	await process_frame
 	g._launch("waves",false)
@@ -140,6 +170,7 @@ func _initialize():
 		f.advance(1.0)
 		assert(not b.alive and f.gem.visible and not f.pilot.visible)
 		f.advance(6.6)
+		assert(f.pilot.get_script()==load("res://actors/pilot.gd"))
 		assert(f.pilot.visible and f.hatch.rotation.x>1.8)
 		f.advance(2.4)
 		assert(f.gem.global_position.distance_to(f.glove.global_position)<.2)

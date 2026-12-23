@@ -454,7 +454,7 @@ func _animate(delta: float, spd: float) -> void:
 	_walk_phase += delta * (4.0 + 6.0 * amount) * (1.0 if amount > 0.05 else 0.0)
 	var swing := sin(_walk_phase) * 0.55 * amount
 	if pilot:
-		pilot.rotation.y = torso.rotation.y
+		pilot.rotation.y = torso.rotation.y + PI
 		pilot.get_node("Left").rotation.x = swing
 		pilot.get_node("Right").rotation.x = -swing
 	_leg_pivots[0].rotation.x = swing
@@ -603,21 +603,8 @@ func eject() -> void:
 	fire_interval = minf(fire_interval, 0.16)
 	bullet_damage *= multi_shot
 	multi_shot = 1
-	pilot = Shapes.pivot(self, Vector3.ZERO)
-	var suit := Shapes.mat(Color("193349"))
-	var armor := Shapes.mat(Color("f08a32"))
-	var cyan := Shapes.glow_mat(Color("45edff"), 2.2)
-	for side in [-1, 1]:
-		var hip := Shapes.pivot(pilot, Vector3(side * 0.14, 0.83, 0))
-		hip.name = "Left" if side < 0 else "Right"
-		Shapes.box(hip, Vector3(.21,.76,.23), Vector3(0,-.38,0), suit)
-		Shapes.box(hip, Vector3(.23,.16,.34), Vector3(0,-.74,-.05), armor)
-		Shapes.box(pilot, Vector3(.16,.18,.52), Vector3(.32*side,1.28,-.19), suit)
-	Shapes.box(pilot, Vector3(.51,.65,.34), Vector3.UP*1.12, armor)
-	Shapes.box(pilot, Vector3(.34,.46,.16), Vector3(0,1.14,.21), suit)
-	Shapes.sphere(pilot,.25,Vector3.UP*1.68,suit,12)
-	Shapes.box(pilot,Vector3(.4,.1,.12),Vector3(0,1.7,-.19),cyan)
-	Shapes.box(pilot,Vector3(.14,.2,.39),Vector3(.32,1.36,-.59),suit)
-	pistol = Shapes.pivot(pilot,Vector3(.32,1.36,-.8))
-	Shapes.box(pistol,Vector3(.09,.1,.08),Vector3.ZERO,cyan)
+	pilot = preload("res://actors/pilot.gd").new()
+	add_child(pilot)
+	pilot.rotation.y = torso.rotation.y + PI
+	pistol = pilot.equip_laser()
 	EventBus.player_stats_changed.emit()

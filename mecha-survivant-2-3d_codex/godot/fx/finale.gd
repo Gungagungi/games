@@ -23,6 +23,10 @@ func begin(player: Mech, enemy: DestroyerBoss, cam: CameraRig) -> void:
 	boss = enemy
 	camera = cam
 	mech.show()
+	if mech.pilot:
+		mech.pilot.hide()
+		mech.legs.show()
+		mech.torso.show()
 	mech.position = position
 	mech.aim_yaw = rotation.y + PI
 	mech.legs.rotation.y = mech.aim_yaw
@@ -65,39 +69,12 @@ func begin(player: Mech, enemy: DestroyerBoss, cam: CameraRig) -> void:
 	advance(0.0)
 
 func _build_pilot() -> void:
-	pilot = Shapes.pivot(self,Vector3.ZERO)
+	pilot = preload("res://actors/pilot.gd").new()
+	add_child(pilot)
 	pilot.hide()
-	chest = Shapes.pivot(pilot,Vector3.UP*0.72)
-	# Coque de métal noir articulée, sans vêtement.
-	Shapes.cylinder(pilot,0.157,0.44,Vector3.UP*0.93,black,12,0.26)
-	Shapes.sphere(pilot,0.168,Vector3.UP*1.36,black,16)
-	Shapes.cylinder(pilot,0.072,0.15,Vector3.UP*1.18,steel)
-	Shapes.box(pilot,Vector3(0.27,0.052,0.09),Vector3(0,1.37,0.13),cyan)
-	Shapes.box(pilot,Vector3(0.11,0.11,0.03),Vector3(0,1.03,0.237),gold).rotation.z=PI/4
-	for k in 3:
-		Shapes.cylinder(pilot,0.17+k*0.014,0.04,Vector3.UP*(0.78+k*0.066),steel)
-	for s in [-1,1]:
-		var hip := Shapes.pivot(pilot,Vector3(s*0.11,0.72,0))
-		Shapes.cylinder(hip,0.087,0.32,Vector3.DOWN*0.16,black,10,0.104)
-		Shapes.sphere(hip,0.091,Vector3.DOWN*0.32,steel)
-		Shapes.cylinder(hip,0.067,0.29,Vector3.DOWN*0.51,black,10,0.086)
-		Shapes.box(hip,Vector3(0.17,0.12,0.26),Vector3(0,-0.66,0.04),black)
-		var shoulder := Shapes.pivot(pilot,Vector3(s*0.26,1.08,0))
-		Shapes.sphere(shoulder,0.097,Vector3.ZERO,steel)
-		Shapes.cylinder(shoulder,0.061,0.29,Vector3.DOWN*0.155,black,10,0.08)
-		Shapes.sphere(shoulder,0.068,Vector3.DOWN*0.30,steel)
-		Shapes.cylinder(shoulder,0.063,0.25,Vector3.DOWN*0.45,black,10,0.079)
-		var hand := Shapes.pivot(shoulder,Vector3.DOWN*0.63)
-		Shapes.box(hand,Vector3(0.15,0.16,0.15),Vector3.ZERO,black)
-		for k in 4:
-			Shapes.box(hand,Vector3(0.029,0.085,0.05),Vector3(k*0.036-0.054,-0.07,0.064),steel)
-		shoulder.reparent(chest,true)
-		if s==1:
-			arm = shoulder
-			glove = hand
-	for piece in pilot.get_children():
-		if piece is MeshInstance3D:
-			piece.reparent(chest,true)
+	chest = pilot.chest
+	arm = pilot.arm
+	glove = pilot.glove
 	var fill := OmniLight3D.new()
 	fill.position = Vector3(1,2.4,11.5)
 	fill.light_color = Color("99dcff")
