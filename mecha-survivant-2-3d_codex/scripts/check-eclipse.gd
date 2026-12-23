@@ -189,24 +189,40 @@ func _initialize():
 	assert(progress.robot_unlocked)
 	g._launch("robot",false)
 	await process_frame
-	assert(get_nodes_in_group("enemies").size()==4 and not g.mech.pilot)
-	for bot in get_nodes_in_group("enemies"):
+	var mode = g.challenge
+	assert(mode.statue and not mode.windows.is_empty())
+	for i in 141:
+		mode.tick(1.0,get_nodes_in_group("enemies"))
+		var bot = get_nodes_in_group("enemies").back()
+		assert(bot.position.y > 9)
+		bot._process(1.0)
+		assert(bot.position.y == 0)
+		if i == 0:
+			bot.position = g.mech.position + Vector3.RIGHT*9
+			bot.reload_time = .51
+			g.mech.invuln = 0
+			bot._process(.05)
+			assert(bot.laser.visible and g.mech.invuln == 0)
+			bot._process(.34)
+			assert(g.mech.invuln > 0)
+			bot.position = g.mech.position + Vector3.RIGHT*2
+			g.mech.invuln = 0
+			bot._process(.05)
+			assert(bot.punch > 0 and g.mech.invuln > 0)
 		bot.die()
-	await process_frame
-	assert(progress.feats==1)
-	for i in 100:
-		g.challenge.tick(1.0,get_nodes_in_group("enemies"))
-		get_nodes_in_group("enemies").back().die()
 		await process_frame
-	assert(progress.feats==3 and g.challenge.statue)
-	g.mech.position = g.challenge.statue.position
-	g._process(.016)
-	assert(g.escape_ray)
-	g.mech.position = g.escape_ray.position
-	g._process(.016)
-	assert(g.state==g.State.OVER and progress.feats==7)
+		if mode.robots == 99: assert(progress.feats==0)
+		if mode.robots == 100:
+			assert(progress.feats==2)
+			g.mech.position = mode.statue.position
+			g._shockwave()
+			assert(mode.beam and not g.escape_ray)
+			mode.tick(.8,get_nodes_in_group("enemies"))
+			assert(progress.feats==6)
+	assert(mode.specials >= 10 and progress.feats==14)
+	assert(g.state==g.State.PLAYING and mode.spawned > 140)
 	var saved = ConfigFile.new()
-	assert(saved.load("user://progression.cfg")==OK and saved.get_value("eclipse","feats")==7)
+	assert(saved.load("user://progression.cfg")==OK and saved.get_value("eclipse","feats")==14)
 	g._back_to_title()
 	print("OK mode Robot et trois succès")
 	for player in root.get_node("AudioManager").get_children():

@@ -473,9 +473,6 @@ func _process(delta: float) -> void:
 	if escape_ray != null:
 		var target := escape_ray.position
 		if mech.position.distance_to(target)<2.35:
-			if challenge:
-				_robot_win()
-				return
 			_finish_sequence()
 			return
 	camera.follow(delta)
@@ -564,6 +561,8 @@ func _separate(enemies: Array) -> void:
 				b.push -= f
 
 func _shockwave() -> void:
+	if challenge and challenge.interact():
+		return
 	if not mech.try_shockwave():
 		return
 	var fx := ShockwaveRing.new()
@@ -743,7 +742,7 @@ func _start_game(mode := "waves") -> void:
 		"robot":
 			GameState.wave = GameState.FINAL_WAVE
 			challenge = RobotMode.new(self)
-			_show_banner("DÉTRUIS LES 4 TOURS ROBOTS", 3.0)
+			_banner_t = 0
 		"waves":
 			waves.start_wave(_start_wave)
 			_show_banner("VAGUE %d" % _start_wave, 2.0)
@@ -865,7 +864,7 @@ func _victory() -> void:
 	_title.add_theme_color_override("font_color", Color(0.55, 1.0, 0.65))
 	_subtitle.text = "Les %d vagues sont tombées  ·  %d ennemis détruits  ·  +%d points" % [
 		GameState.FINAL_WAVE, kills, run_points]
-	_body.text = "Mode Robot débloqué ! Détruis les quatre tours pour lancer le défi."
+	_body.text = "Mode Robot débloqué !"
 	_set_menu([["MODE ROBOT", _choose_view.bind("robot")], "|", ["AFFRONTER LE DESTRUCTEUR", _choose_view.bind("destroyer")],
 		["MENU PRINCIPAL", _back_to_title]])
 	_overlay.visible = true
@@ -1258,7 +1257,7 @@ func _show_title() -> void:
 		["LE DESTRUCTEUR D'UNIVERS", _choose_view.bind("destroyer")],
 		["PHASE 5", _choose_view.bind("destroyer_final")]]
 	if Progress.robot_unlocked:
-		items.append(["ROBOT  %d/3" % [int(Progress.feats & 1) + int((Progress.feats >> 1) & 1) + int((Progress.feats >> 2) & 1)], _choose_view.bind("robot")])
+		items.append(["ROBOT", _choose_view.bind("robot")])
 	if Progress.crystal_unlocked:
 		items.append_array(["|", ["ENTRAÎNEMENT : LE CRISTAL", _choose_view.bind("crystal")]])
 	_set_menu(items)
@@ -1321,13 +1320,3 @@ func _eject() -> void:
 	_capture_mouse()
 	camera.follow(0)
 	_show_banner("ÉJECTION   •   20 PV   •   PISTOLET LASER", 2.5)
-
-func _robot_win() -> void:
-	challenge.award(2)
-	_end_run()
-	camera.cockpit = false
-	_title.text = "LE SUPRÊME"
-	_subtitle.text = "4 tours et 100 robots détruits • Statue retrouvée"
-	_body.text = "Succès obtenus\n" + "   •   ".join(RobotMode.TITLES)
-	_set_menu([["REJOUER", _choose_view.bind("robot")], ["MENU PRINCIPAL", _back_to_title]])
-	_overlay.visible = true

@@ -41,8 +41,6 @@ func _draw() -> void:
 	_draw_crosshair(vp * 0.5)
 	_draw_top_left()
 	var goal: Node3D = game.escape_ray
-	if not goal and game.challenge and is_instance_valid(game.challenge.goal):
-		goal = game.challenge.goal
 	if goal:
 		var v: Vector3 = goal.global_position - mech.position
 		var dir := Vector2(v.dot(game.camera.right_flat()),-v.dot(game.camera.forward_flat())).normalized()
@@ -113,7 +111,7 @@ func _draw_top_left() -> void:
 	elif GameState.special_level:
 		head = "NIVEAU SPÉCIAL"
 	_text(Vector2(24, 42), head, 30, Color(1, 0.85, 0.5))
-	_text(Vector2(24, 68), game.challenge.objective if game.challenge else "%d détruits  ·  %d restants" % [game.kills, game.waves.remaining()],
+	_text(Vector2(24, 68), "" if game.challenge else "%d détruits  ·  %d restants" % [game.kills, game.waves.remaining()],
 		18, Color(1, 1, 1, 0.85))
 	var pts := "%s  ·  %d pts" % [Skins.get_skin(game.mech.skin_index)["name"], Progress.points]
 	if game.counts_points():

@@ -47,8 +47,10 @@ Sous Linux, `./scripts/check-eclipse.sh` vérifie les commandes, les collisions,
 
 La ville mesure désormais 288 × 176 m. Après la victoire sur le Robot géant mutant de la vague 30, choisissez **Mode Robot** sur l’écran de victoire ou **Robot** au menu principal.
 
-- **Le Grand 1** — Détruisez les quatre tours robots sur les avenues.
-- **La guerre des robots** — Détruisez 100 robots dans la même partie.
-- **Le Suprême** — Approchez-vous de la statue de votre mécha en diamant, puis rejoignez le rayon jaune.
+Les humanoïdes sortent des fenêtres sans fin. Ils frappent au contact et tirent au laser. Les trois succès sont indépendants et ne mettent pas fin au combat.
 
-Les succès restent enregistrés. Chaque nouvelle tentative reprend aux quatre tours.
+- **La guerre des robots** — Détruisez 100 robots dans la même partie.
+- **La statue** — Utilisez E, F ou le bouton ONDE près de la statue pour faire descendre le rayon jaune.
+- **10 robots dorés** — Détruisez 10 humanoïdes lumineux jaunes dans la même partie. Ils comptent aussi pour les 100 robots.
+
+Les succès restent enregistrés.
