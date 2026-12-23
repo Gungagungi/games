@@ -606,7 +606,7 @@ function characterModel(out, actor, time) {
   }
   for (const side of [-1,1]) {
     const stride = Math.sin(time*8 + side*1.6 + actor.home.z) * .17;
-    if (type === "mannequin" || type === "bot" || type === "griner") {
+    if (type === "mannequin" || type === "griner") {
       const knee = [side*.18,.46,.05+stride*.6];
       limb([side*.15,.83,0],knee,.154,body,.102);
       oval(...knee,.106,.106,.106,body);
