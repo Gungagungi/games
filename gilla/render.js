@@ -70,8 +70,12 @@ void main() {
     color *= .73 + .27*smoothstep(.2,1.35,p.y);
     color *= 1.0-.17*step(.987,fract(p.x+p.z));
   }
-  if (vMaterial > 5.5) {
+  if (vMaterial > 5.5 && vMaterial < 6.5) {
     color *= .22 + .78*smoothstep(-6.0,0.0,p.y);
+  }
+  if (vMaterial > 6.5) {
+    vec2 grid = abs(fract(p.xz / 1.5) - .5);
+    color *= 1.0 - .28 * smoothstep(.474, .5, max(grid.x, grid.y));
   }
   if (vMaterial > 4.5 && vMaterial < 5.5) {
     float line = abs(fract((p.z + p.y * .67) * 1.41) - .5);
@@ -113,7 +117,7 @@ function makeRenderer(canvas) {
   const glassBuffer = gl.createBuffer();
   gl.enable(gl.DEPTH_TEST);
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-  let mapCount = 0;
+  let mapChunks = [];
   let ambient;
   let fog;
   let range;
@@ -122,19 +126,37 @@ function makeRenderer(canvas) {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), usage);
     return vertices.length / 10;
   };
-  const paint = (buffer, count) => {
+  const bind = buffer => {
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     for (const [location, size, offset] of fields) {
       gl.enableVertexAttribArray(location);
       gl.vertexAttribPointer(location, size, gl.FLOAT, false, 40, offset * 4);
     }
+  };
+  const paint = (buffer, count) => {
+    bind(buffer);
     gl.drawArrays(gl.TRIANGLES, 0, count);
   };
 
   return {
     load(level) {
-      mapCount = upload(mapBuffer, mapGeometry(level), gl.STATIC_DRAW);
-      ambient = level.id === "maze" ? [.78, .72, .53] : level.id === "mine" ? [.34, .44, .48] : [.51, .47, .44];
+      mapChunks = [];
+      const step = level.id === "maze" ? 8 : Math.max(1,level.width || 0,level.depth);
+      let total = 0;
+      for (let row=0; row<level.depth; row+=step) for (let col=0; col<level.width; col+=step) {
+        const right = Math.min(col+step,level.width), bottom = Math.min(row+step,level.depth);
+        const data = new Float32Array(mapGeometry(level,col,row,right,bottom));
+        mapChunks.push({left:col*TILE, top:row*TILE, right:right*TILE, bottom:bottom*TILE,
+          start:total/10, count:data.length/10, data});
+        total += data.length;
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER,mapBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER,total*Float32Array.BYTES_PER_ELEMENT,gl.STATIC_DRAW);
+      for (const chunk of mapChunks) {
+        gl.bufferSubData(gl.ARRAY_BUFFER,chunk.start*10*Float32Array.BYTES_PER_ELEMENT,chunk.data);
+        delete chunk.data;
+      }
+      ambient = level.id === "maze" ? [1.32, 1.28, 1.13] : level.id === "mine" ? [.34, .44, .48] : [.51, .47, .44];
       fog = level.fog;
       range = level.range;
     },
@@ -159,7 +181,12 @@ function makeRenderer(canvas) {
       gl.uniform1f(uniforms.Time, time % 120);
       gl.uniform3f(uniforms.Burst, burst?.x ?? 0, burst?.y ?? 0, burst?.z ?? 0);
       gl.uniform1f(uniforms.Power, burst ? burst.life * 1.1 : 0);
-      paint(mapBuffer, mapCount);
+      bind(mapBuffer);
+      for (const chunk of mapChunks) {
+        const dx = Math.max(chunk.left-camera.x,0,camera.x-chunk.right);
+        const dz = Math.max(chunk.top-camera.z,0,camera.z-chunk.bottom);
+        if (dx*dx+dz*dz < (range+3)**2) gl.drawArrays(gl.TRIANGLES,chunk.start,chunk.count);
+      }
       paint(liveBuffer, upload(liveBuffer, vertices, gl.DYNAMIC_DRAW));
       if (glass.length) {
         gl.enable(gl.BLEND);
@@ -255,14 +282,15 @@ function mesh(out) {
   return {face, box, plane, gem, limb, oval};
 }
 
-function mapGeometry(level) {
+function mapGeometry(level, left, top, right, bottom) {
   const out = [];
   const {box, plane, face, gem} = mesh(out);
   const mine = level.id === "mine";
   const maze = level.id === "maze";
-  const wall = mine ? [.29,.31,.32] : maze ? [.61,.48,.235] : [.40,.365,.327];
-  const floor = mine ? [.19,.197,.20] : maze ? [.35,.26,.136] : [.245,.23,.213];
-  for (let row = 0; row < level.depth; row++) for (let col = 0; col < level.width; col++) {
+  const wall = mine ? [.29,.31,.32] : maze ? [.70,.65,.48] : [.40,.365,.327];
+  const floor = mine ? [.19,.197,.20] : maze ? [.40,.40,.34] : [.245,.23,.213];
+  const inside = (x,z) => x >= left*TILE && x < right*TILE && z >= top*TILE && z < bottom*TILE;
+  for (let row = top; row < bottom; row++) for (let col = left; col < right; col++) {
     const {x,z} = point(col, row);
     const tile = level.cells[row][col];
     const variation = .87 + ((row * 73 + col * 37) % 17) / 75;
@@ -273,14 +301,24 @@ function mapGeometry(level) {
       });
       if (!adjacent.length) continue;
       const color = tone(wall, variation);
-      box(x, level.height / 2, z, TILE, level.height, TILE, color, maze ? 4 : 1);
+      if (maze) {
+        for (const [dx,dz] of adjacent) {
+          const a = x + dx*TILE/2, b = z + dz*TILE/2;
+          const spanX = dz*TILE/2, spanZ = dx*TILE/2;
+          face([[a-spanX,0,b-spanZ],[a+spanX,0,b+spanZ],[a+spanX,level.height,b+spanZ],
+            [a-spanX,level.height,b-spanZ]],color,[dx,0,dz],4);
+          box(a+dx*.012,.15,b+dz*.012,dx ? .037 : TILE,.3,dz ? .037 : TILE,[.31,.29,.23]);
+        }
+        continue;
+      }
+      box(x, level.height / 2, z, TILE, level.height, TILE, color, 1);
       if (mine && (col + row) % 2 === 0) {
         for (const [dx,dz] of adjacent) {
           gem(x + dx * 1.38, 2.4 + (row % 3) * .65, z + dz * 1.38, 1.0, 2.4, 1.0, tone(color,.72), col);
         }
       }
       if (!mine) box(x,.15,z,TILE+.014,.3,TILE+.014,tone(wall,.45));
-      if (!mine && !maze && (col + row) % 3 === 0) {
+      if (!mine && (col + row) % 3 === 0) {
         for (const [dx,dz] of adjacent) {
           box(x + dx*1.52,level.height*.49,z + dz*1.52,dx ? .08 : .22,level.height*.98,dz ? .08 : .22,tone(wall,.61));
         }
@@ -295,8 +333,16 @@ function mapGeometry(level) {
         box(x,DECK-.065,z+d,3,.09,.062,iron);
       }
       for (const side of [-1,1]) box(x+side*1.43,DECK-.13,z,.14,.26,3,iron);
-      if (level.cells[row][col+1] !== "=") {
+      if (!["=",">"].includes(level.cells[row][col+1])) {
         for (let i=0;i<10;i++) box(x+1.36,DECK-.09,z-1.35+i*.3,.28,.2,.3,i%2 ? brass : [.06,.05,.04]);
+      }
+    } else if (tile === ">") {
+      const step = TILE/STAIR_STEPS;
+      for (let i=0;i<STAIR_STEPS;i++) {
+        const treadX = col*TILE+(i+.5)*step;
+        const treadY = DECK*(STAIR_STEPS-i)/STAIR_STEPS;
+        box(treadX,treadY/2,z,step,treadY,TILE,[.39,.42,.42]);
+        box(treadX+step*.38,treadY-.008,z,step*.24,.022,TILE,[.84,.61,.27]);
       }
     } else if (floorAt(level,x,z)) {
       box(x,DECK/2,z,TILE,DECK,TILE,wall,1);
@@ -330,48 +376,45 @@ function mapGeometry(level) {
         face([...edge,peak],tone(wall,(.59+i*.068)*variation),[0,-1,0]);
       }
     } else {
-      const top = level.height;
-      face([[x-1.5,top,z-1.5],[x+1.5,top,z-1.5],[x+1.5,top,z+1.5],[x-1.5,top,z+1.5]],
-        tone(wall, .68 * variation), [0,-1,0], 1);
+      const y = level.height;
+      face([[x-1.5,y,z-1.5],[x+1.5,y,z-1.5],[x+1.5,y,z+1.5],[x-1.5,y,z+1.5]],
+        maze ? tone([.72,.71,.64],variation) : tone(wall,.68*variation), [0,-1,0], maze ? 7 : 1);
     }
   }
   if (maze) {
-    for (const {x,z} of level.chairs.values()) {
-      const wood = [.68,.32,.115];
-      box(x,.52,z,.58,.09,.65,wood);
-      box(x-.27,.98,z,.08,.36,.66,wood);
-      for (const side of [-1,1]) {
-        box(x-.25,.53,z+side*.26,.045,1.06,.045,iron);
-        box(x+.23,.26,z+side*.26,.045,.52,.045,iron);
-        box(x,.43,z+side*.26,.53,.055,.05,iron);
-        box(x-.315,.96,z+side*.26,.016,.034,.034,brass);
-      }
+    for (const furniture of level.furniture.values()) {
+      if (inside(furniture.x,furniture.z)) furnitureGeometry(box,furniture);
     }
-    const x = 6*TILE, z = center(10);
-    box(x-.08,1.77,z,.16,2.1,6.6,brass);
-    box(x-.18,1.77,z,.06,1.93,6.42,[.037,.18,.13]);
-    box(x-.25,.75,z,.39,.07,6.6,iron);
-    const chalk = [.98,.94,.79];
-    box(x-.36,.82,z-2,.11,.08,.29,[.32,.19,.12]);
-    box(x-.36,.81,z-1.6,.04,.04,.15,chalk);
-    // Décompte à la craie, par groupes de cinq.
-    const {limb} = mesh(out);
-    for (let group=0;group<4;group++) {
-      const start = z+2.65-group*1.48;
-      for (let i=0;i<4;i++) {
-        const a = start-i*.26;
-        limb([x-.23,1.34,a],[x-.23,2.19+.08*Math.sin(i+group),a-.08],.024,chalk,.018);
+    if (level.classroom) {
+      const x = level.classroom.x + TILE, z = level.classroom.z + 4*TILE;
+      if (inside(x,z)) {
+        box(x+.08,1.77,z,.16,2.1,8.2,brass);
+        box(x+.18,1.77,z,.06,1.93,8.02,[.12,.25,.20]);
+        box(x+.25,.75,z,.39,.07,8.2,iron);
+        const chalk = [.98,.94,.79];
+        box(x+.36,.82,z-2,.11,.08,.29,[.32,.19,.12]);
+        box(x+.36,.81,z-1.6,.04,.04,.15,chalk);
+        const {limb} = mesh(out);
+        for (let group=0;group<4;group++) {
+          const start = z+2.65-group*1.48;
+          for (let i=0;i<4;i++) {
+            const a = start-i*.26;
+            limb([x+.23,1.34,a],[x+.23,2.19+.08*Math.sin(i+group),a-.08],.024,chalk,.018);
+          }
+          limb([x+.24,1.43,start+.13],[x+.24,2.09,start-1],.022,chalk,.022);
+        }
       }
-      limb([x-.24,1.43,start+.13],[x-.24,2.09,start-1],.022,chalk,.022);
     }
   }
   for (const {x,z} of level.lights) {
-    const warm = maze ? [1,.93,.58] : mine ? [.45,.78,.85] : [1,.79,.55];
+    if (!inside(x,z)) continue;
+    const warm = maze ? [.97,.99,.88] : mine ? [.45,.78,.85] : [1,.79,.55];
     const height = maze ? level.height : mine && x > center(10) ? 8.3 : 5.1;
     if (!maze) box(x,(level.height+height)/2,z,.05,level.height-height,.05,iron);
 
-    box(x,height-.12,z,maze ? 1.26 : .29,.24,mine ? .65 : 2.06,[.23,.20,.16],1);
-    box(x,height-.25,z,maze ? 1.12 : .15,.045,mine ? .55 : 1.9,warm,3);
+    box(x,height-.12,z,maze ? 1.4 : .29,.24,mine ? .65 : 2.06,[.23,.23,.21],1);
+    box(x,height-.25,z,maze ? 1.22 : .15,.045,mine ? .55 : 1.9,warm,3);
+    if (maze) box(x,height-.284,z,.055,.025,1.9,[.24,.26,.22]);
   }
   if (mine) {
     for (const row of [6, 10]) {
@@ -383,6 +426,59 @@ function mapGeometry(level) {
     }
   }
   return out;
+}
+
+function furnitureGeometry(box, item) {
+  const {kind,x,z,turned,style} = item;
+  const part = (dx,y,dz,width,height,depth,color,material) => {
+    if (turned) box(x+dz,y,z-dx,depth,height,width,color,material);
+    else box(x+dx,y,z+dz,width,height,depth,color,material);
+  };
+  const laminate = [.54,.44,.30];
+  if (kind === "chair") {
+    const wood = [.62,.34,.17];
+    part(0,.52,0,.58,.09,.65,wood);
+    part(.27,.98,0,.08,.36,.66,wood);
+    for (const side of [-1,1]) {
+      part(.25,.53,side*.26,.045,1.06,.045,iron);
+      part(-.23,.26,side*.26,.045,.52,.045,iron);
+      part(0,.43,side*.26,.53,.055,.05,iron);
+    }
+    return;
+  }
+  if (kind === "cabinet") {
+    const metal = [.48,.48,.40];
+    part(0,.83,0,1.15,1.66,.68,metal);
+    for (let i=0;i<4;i++) {
+      const y = .23+i*.39;
+      part(0,y,-.352,1.07,.35,.035,tone(metal,.92+.036*i));
+      part(0,y+.045,-.384,.28,.046,.026,iron);
+      part(.38,y+.075,-.374,.14,.08,.01,[.78,.74,.57]);
+    }
+    part(-.25,1.73,.02,.52,.14,.41,[.54,.48,.35],1);
+    return;
+  }
+  part(0,.83,0,2.24,.092,1.54,laminate,1);
+  for (const dx of [-1,1]) for (const dz of [-.64,.64]) part(dx,.405,dz,.085,.81,.085,iron);
+  part(0,.58,.69,2.07,.43,.045,tone(laminate,.72));
+  part(.69,.41,.35,.61,.74,.63,[.38,.40,.36]);
+  part(.69,.57,.02,.52,.047,.03,iron);
+  part(.69,.31,.02,.52,.047,.03,iron);
+  if (style !== 2) {
+    const plastic = [.46,.47,.42];
+    part(-.34,.9,.36,.49,.065,.37,plastic);
+    part(-.34,1.18,.39,.65,.47,.48,plastic);
+    part(-.34,1.19,.137,.56,.37,.025,[.079,.106,.091]);
+    part(-.34,.894,-.27,.63,.043,.245,plastic);
+  }
+  if (style !== 1) {
+    part(.83,.9,.52,.34,.06,.33,iron);
+    part(.83,1.17,.54,.055,.53,.055,iron);
+    part(.83,1.46,.43,.39,.18,.35,[.38,.43,.36]);
+    part(.83,1.365,.43,.29,.025,.27,style === 0 ? [.92,.84,.57] : [.51,.49,.41],style === 0 ? 3 : 0);
+  }
+  part(.42,.894,-.29,.34,.043,.43,[.76,.70,.53]);
+  if (style === 2) part(-.66,1.00,-.20,.50,.23,.38,[.51,.40,.26],1);
 }
 
 const iron = [.22,.24,.25];
@@ -501,7 +597,7 @@ function characterModel(out, actor, time) {
   const simian = ["baby","ape","miner","spider"].includes(type);
   const dark = [.037,.021,.022];
   const ivory = [.78,.71,.58];
-  const rust = [.36,.043,.039];
+  const blood = [.58,.047,.034];
   const phase = actor.phase ?? 0;
   const body = type === "griner" && actor.attack === "scream" && actor.color
     ? hex(actor.color).map(c=>c+(.48-c)*phase)
@@ -513,11 +609,35 @@ function characterModel(out, actor, time) {
     actor.attack === "bite" ? Math.max(0,Math.min(1,(phase-.23)*5,(.77-phase)*14)) : 0;
   const torsoY = type === "ape" ? .79 : type === "spider" ? 1.38 : 1.13;
   const bob = Math.sin(time * (simian ? 9 : 4) + actor.home.x) * (simian ? .045 : .085);
+  const stain = ([x,y,z], [rx,ry,rz], angle, latitude, width, length) => {
+    const surface = (a,b) => [x+rx*Math.sin(a)*Math.cos(b), y+ry*Math.sin(b), z+rz*Math.cos(a)*Math.cos(b)];
+    const middle = surface(angle,latitude);
+    const normal = [Math.sin(angle),Math.sin(latitude),Math.cos(angle)];
+    const rim = Array.from({length:11},(_,i) => {
+      const direction = i * Math.PI*2/11;
+      const radius = .61 + .39*Math.abs(Math.sin(i*2.83+angle));
+      const da = width*radius*Math.cos(direction), db = length*radius*Math.sin(direction);
+      return [surface(angle+da,latitude+db),surface(angle+da*.52,latitude+db*.52)];
+    });
+    rim.forEach(([outer,inner],i) => {
+      const [nextOuter,nextInner] = rim[(i+1)%rim.length];
+      const color = tone(blood,.78+(i*7%11)*.023);
+      face([middle,inner,nextInner],color,normal,1);
+      face([inner,outer,nextOuter,nextInner],color,normal,1);
+    });
+  };
   oval(0,torsoY,0,.34,.57,.25,body);
   oval(0,torsoY+.23,0,.4,.22,.24,body);
+  if (type !== "bot") {
+    stain([0,torsoY,0],[.35,.59,.26],-.22,.08,1.08,.88);
+    stain([0,torsoY,0],[.35,.59,.26],.64,-.53,.39,.45);
+    stain([0,torsoY+.23,0],[.41,.23,.25],.89,.04,.32,.49);
+    stain([0,torsoY,0],[.35,.59,.26],2.96,.14,.6,.57);
+  }
   if (type === "spider") {
     oval(0,.94,-.63,.63,.61,.89,body);
-    for (let i=0;i<4;i++) gem(0,1.32,-.35-i*.19,.41,.13,.08,rust);
+    stain([0,.94,-.63],[.65,.63,.91],2.6,.62,.94,.46);
+    for (let i=0;i<4;i++) gem(0,1.32,-.35-i*.19,.41,.13,.08,tone(blood,.61));
   }
   if (type === "griner") {
     oval(0,headY+.095,.07,.399,.43,.34,body);
@@ -542,7 +662,13 @@ function characterModel(out, actor, time) {
       crack(inner[i],v);
       if (i%3) crack(inner[i],inner[k]);
     });
-  } else oval(0,headY,.072,.297,.346,.277,body);
+  } else {
+    oval(0,headY,.072,.297,.346,.277,body);
+    if (type !== "bot") {
+      stain([0,headY,.072],[.306,.354,.287],-.83,-.4,.42,.52);
+      stain([0,headY,.072],[.306,.354,.287],.62,.65,.31,.43);
+    }
+  }
   if (actor.hat) {
     const y = headY+.24;
     if (actor.hat === "crown") {
@@ -559,7 +685,7 @@ function characterModel(out, actor, time) {
       oval(0,y-.04,.07,.41,.045,.41,velvet);
       limb([0,y,.07],[0,y+.31,.07],.26,velvet,.29);
       oval(0,y+.31,.07,.29,.03,.29,velvet);
-      limb([0,y,.07],[0,y+.07,.07],.275,rust,.28);
+      limb([0,y,.07],[0,y+.07,.07],.275,[.36,.043,.039],.28);
     }
   }
   if (type !== "mannequin" && type !== "griner") {
@@ -568,14 +694,14 @@ function characterModel(out, actor, time) {
       const eyeZ = type === "baby" ? .374+side*.045 : .34;
       if (type === "baby") box(side*.106,headY+.077,eyeZ-.05,.15,.14,.092,dark);
       oval(side*.106,headY+.077,eyeZ-.018,.061,.055,.039,pupil,type === "bot" ? 3 : 0);
-      if (type === "angel") box(side*.112,headY-.018,.319,.026,.13,.018,rust);
+      if (type === "angel") stain([0,headY,.072],[.306,.354,.287],side*.37,-.14,.11,.4);
       if (simian) gem(side*.265,headY,.075,.11,.14,.09,body);
     }
   }
   if (type === "griner") {
     const gape = .23+.026*Math.sin(time*5)+.31*open;
     box(0,headY-.057,.38,.55,gape,.09,dark);
-    box(0,headY-.083-gape/2,.27,.53,.09,.33,rust);
+    box(0,headY-.083-gape/2,.27,.53,.09,.33,blood);
     for (let i=-5;i<=5;i++) {
       const x = i*.049;
       const fang = .067+.028*Math.cos(i*3);
@@ -585,8 +711,8 @@ function characterModel(out, actor, time) {
       }
     }
     for (const s of [-1,1]) {
-      box(s*.269,headY-.027,.426,.025,.27,.02,rust);
-      box(s*.175,headY-.24,.442,.033,.15,.013,rust);
+      stain([0,headY+.095,.07],[.409,.439,.35],s*.81,-.46,.24,.35);
+      stain([0,headY+.095,.07],[.409,.439,.35],s*.38,-.79,.16,.28);
     }
   } else if (simian || open) {
     const gape = .12+.32*open;
@@ -597,22 +723,16 @@ function characterModel(out, actor, time) {
       if (type === "miner" || open) gem(x+.009,headY-.09-gape/2,.397,.019,.04,.019,ivory,i);
     }
   }
-  if (type !== "bot") {
-    for (let i=0;i<5;i++) {
-      const y = torsoY+.25-i*.036;
-      box(-.12+i*.048,y,.235,.047,.09+(i%3)*.07,.03,rust);
-    }
-    face([[-.17,torsoY+.17,.257],[.06,torsoY+.24,.257],[.11,torsoY-.18,.13],[-.045,torsoY-.13,.19]],rust,[0,0,1]);
-  }
   for (const side of [-1,1]) {
     const stride = Math.sin(time*8 + side*1.6 + actor.home.z) * .17;
-    if (type === "mannequin" || type === "griner") {
+    if (type === "mannequin") {
       const knee = [side*.18,.46,.05+stride*.6];
       limb([side*.15,.83,0],knee,.154,body,.102);
       oval(...knee,.106,.106,.106,body);
       limb(knee,[side*.19,.095,stride],.116,body,.073);
       oval(side*.19,.084,stride+.063,.098,.087,.17,body);
-      if (type === "mannequin") continue;
+      stain(knee,[.114,.114,.114],side*.61,-.08,.59,.5);
+      continue;
     }
     const shoulder = [side*.29,torsoY+.21,0];
     const elbow = [side*.51,torsoY-.06,stride];
@@ -624,6 +744,7 @@ function characterModel(out, actor, time) {
       const tip = [hand[0],hand[1]+.72*Math.cos(angle),hand[2]+.72*Math.sin(angle)];
       limb(shoulder,hand,.16,body,.1);
       oval(...hand,.13,.14,.12,body);
+      stain(hand,[.14,.15,.13],.39,-.27,.91,.72);
       limb([hand[0],hand[1]-.22*Math.cos(angle),hand[2]-.22*Math.sin(angle)],tip,.052,brass);
       for (const s of [-1,1]) limb(tip,[tip[0]+s*.41,tip[1]-.14,tip[2]],.115,[.61,.64,.65],0);
     } else {
@@ -635,8 +756,9 @@ function characterModel(out, actor, time) {
       limb(shoulder,elbow,.19,body,.126);
       limb(elbow,hand,.14,body,.094);
       oval(...hand,.123,.155,.132,body);
+      if (type !== "bot") stain(hand,[.133,.165,.142],side*.49,-.23,.84,.72);
       if (type === "griner") for (let i=-1;i<=1;i++) {
-        limb([hand[0]+i*.055,hand[1],hand[2]],[hand[0]+i*.08,hand[1]-.23,hand[2]+.08],.046,rust,.014);
+        limb([hand[0]+i*.055,hand[1],hand[2]],[hand[0]+i*.08,hand[1]-.23,hand[2]+.08],.046,blood,.014);
       }
     }
     if (type === "angel") {
@@ -649,15 +771,15 @@ function characterModel(out, actor, time) {
       const step = Math.sin(time*9+leg*2+side*1.5);
       const knee = [side*(1.01+.12*Math.sin(leg)),1.02+.14*step,z];
       limb([side*.22,.83,z*.6],knee,.16,body);
-      limb(knee,[side*1.33,.06+.19*Math.max(0,step),z*1.45+.16*step],.115,rust,.02);
+      limb(knee,[side*1.33,.06+.19*Math.max(0,step),z*1.45+.16*step],.115,tone(blood,.68),.02);
     }
-    if (type === "ape" || type === "miner") {
+    if (type === "ape") {
       const knee = [side*.24,.44,-.13-stride];
       limb([side*.16,torsoY,0],knee,.18,body);
       limb(knee,[side*.23,.1,-.26-stride],.14,body);
       box(side*.23,.11,-.21-stride,.19,.16,.3,body);
+      box(side*.43,.14,.27+stride,.21,.26,.27,body);
     }
-    if (type === "ape") box(side*.43,.14,.27+stride,.21,.26,.27,body);
   }
   const sin = Math.sin(actor.angle), cos = Math.cos(actor.angle);
   const scale = actor.scale;

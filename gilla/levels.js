@@ -2,8 +2,13 @@
 
 const TILE = 3;
 const DECK = 2.2;
+const STAIR_STEPS = 10;
 function floorAt(level, x, z) {
-  return level.id === "prison" && (x < 10*TILE || tileAt(level,x,z) === "=") ? DECK : 0;
+  if (level.id !== "prison") return 0;
+  const tile = tileAt(level,x,z);
+  if (x < 10*TILE || tile === "=") return DECK;
+  if (tile === ">") return DECK * (STAIR_STEPS - Math.floor((x % TILE) / TILE * STAIR_STEPS)) / STAIR_STEPS;
+  return 0;
 }
 const center = cell => (cell + .5) * TILE;
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -12,7 +17,7 @@ const point = (column, row) => ({x: center(column), z: center(row)});
 const LEVELS = {
   prison: {name: "Les salles de béton", number: "01", height: 8.2, fog: [.12, .095, .08], range: 52},
   mine: {name: "La mine", number: "02", height: 10.7, fog: [.055, .092, .105], range: 48},
-  maze: {name: "Les Backrooms", number: "03", height: 3.5, fog: [.23, .169, .077], range: 39}
+  maze: {name: "Les Backrooms", number: "03", height: 5.4, fog: [.41, .40, .34], range: 63}
 };
 
 const CREATURES = {
@@ -32,7 +37,7 @@ const PALETTE = [
 ];
 
 function makeLevel(id, versus = false) {
-  const size = id === "prison" ? [29, 19] : id === "mine" ? [25, 17] : [37, 29];
+  const size = id === "prison" ? [29, 19] : id === "mine" ? [25, 17] : [57, 49];
   const [width, depth] = size;
   const cells = Array.from({length: depth}, (_, row) => Array.from({length: width}, (_, col) =>
     row === 0 || col === 0 || row === depth - 1 || col === width - 1 ? "#" : "."));
@@ -69,6 +74,7 @@ function makeLevel(id, versus = false) {
     }
     // La passerelle relie les deux fenêtres au-dessus du hall.
     paint(10, 6, 2, 7, "=");
+    paint(12, 9, 1, 1, ">");
     for (const row of [5,13]) {
       paint(10,row,10,1);
       paint(15,row,1,1,".");
@@ -93,7 +99,7 @@ function makeLevel(id, versus = false) {
     paint(23,8,1,2,".");
     object("palette", 4, 9, {z: center(9) + 2.05});
     object("shop", 7, 9);
-    object("shop", 13, 9);
+    object("shop", 13, 11);
     object("shop", 12, 3);
     object("shop", 12, 15);
     object("shop", 21, 14);
@@ -128,58 +134,95 @@ function makeLevel(id, versus = false) {
   }
 
   if (id === "maze") {
-    level.spawn = {...point(1, 10), yaw: Math.PI / 2};
-    paint(5, 1, 1, 3);
-    // Salle de classe, sorties des deux côtés du tableau.
-    paint(6, 8, 1, 5);
-    paint(2, 6, 3, 1);
-    paint(1, 14, 4, 1);
-    level.chairs = new Map();
-    for (let x = 2; x <= 5; x++) {
-      for (const z of [8,9,10,11,12,13]) level.chairs.set(z*width+x, {x:x*TILE,z:z*TILE});
-    }
-    paint(5, 15, 1, 5);
-    paint(9, 4, 1, 5);
-    paint(9, 11, 1, 6);
-    paint(13, 1, 1, 6);
-    paint(13, 10, 1, 5);
-    paint(13, 17, 1, 3);
-    paint(17, 3, 1, 6);
-    paint(17, 11, 1, 6);
-    paint(21, 1, 1, 4);
-    paint(21, 7, 1, 7);
-    paint(21, 16, 1, 4);
-    paint(6, 13, 3, 1);
-    paint(10, 6, 3, 1);
-    paint(14, 14, 3, 1);
-    paint(18, 8, 3, 1);
-    // Aile est et galeries au sud du labyrinthe.
-    for (const [x,z,w,d] of [
-      [25,3,1,7],[25,12,1,6],[22,12,3,1],[29,1,1,6],[29,9,1,7],
-      [29,9,4,1],[33,4,1,5],[33,12,1,8],[28,19,5,1],[29,16,2,1],
-      [1,22,6,1],[9,19,1,6],[10,22,6,1],[4,25,4,1],[13,25,6,1],
-      [17,19,1,4],[20,22,6,1],[22,23,1,3],[26,18,1,5],
-      [26,25,6,1],[30,21,1,3],[33,22,3,1]
-    ]) paint(x,z,w,d);
-    lights([3, 7, 11, 15, 19, 23, 27, 31, 35], [3, 7, 10, 14, 18, 21, 26]);
+    level.spawn = {...point(1, 12), yaw: Math.PI / 2};
+    makeBackrooms(level, paint, versus);
     if (versus) {
       const names = ["Lina","Noé","Sam","Jade","Milo","Zoé","Axel"];
       names.forEach((nickname,i) => {
         const lane = [-2,-1,0,1,2,-1,1][i];
-        const endX = i>=5 ? center(3) : Math.abs(lane)===2 ? 12.4 : center(5);
-        const startX = i>=5 ? 8.4 : Math.abs(lane)===2 ? 10.6 : 13.2;
-        actor("bot", 3, 10, {nickname, color: PALETTE[i%PALETTE.length][1],
-          x:startX, z:center(10+lane), angle:Math.PI/2, startX, endX});
+        const endX = i >= 5 ? center(3) : center(6) - Math.abs(lane)*2.1;
+        const startX = endX - 2.5;
+        actor("bot", 3, 12, {nickname, color: PALETTE[i%PALETTE.length][1],
+          x:startX, z:center(12+lane), angle:Math.PI/2, startX, endX});
       });
     } else {
-      object("shop", 4, 12);
-      object("shop", 11, 8);
-      object("shop", 19, 16);
-      actor("mannequin", 8, 9);
-      actor("spider", 18, 15);
+      object("shop", 3, 14);
+      object("shop", 11, 12);
+      object("shop", 27, 20);
+      actor("mannequin", 13, 12);
+      actor("spider", 30, 20);
     }
+    level.navigation = cells.map((row,z) => row.map((tile,x) =>
+      tile !== "#" && !blocked(level,center(x),center(z),.34,true)));
   }
   return level;
+}
+
+function makeBackrooms(level, paint, versus) {
+  const spacing = 8;
+  const columns = (level.width-1)/spacing;
+  const rows = (level.depth-1)/spacing;
+  let seed = 1987;
+  const random = () => {
+    seed = (Math.imul(seed,1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const links = [];
+  level.furniture = new Map();
+  const furnish = (col,row,kind,turned = false) => {
+    const sizes = {chair:[.62,.68],desk:[2.24,1.54],cabinet:[1.24,.74]};
+    const [width,depth] = sizes[kind];
+    level.furniture.set(row*level.width+col,{
+      x:col*TILE, z:row*TILE, kind, turned,
+      width:turned ? depth : width, depth:turned ? width : depth, style:Math.floor(random()*4)
+    });
+  };
+  for (let col=1; col<columns; col++) paint(col*spacing,1,1,level.depth-2);
+  for (let row=1; row<rows; row++) paint(1,row*spacing,level.width-2,1);
+  for (let row=0; row<rows; row++) for (let col=0; col<columns; col++) {
+    const x = col*spacing, z = row*spacing;
+    const index = row*columns+col;
+    const classroom = versus && col === 0 && row === 1;
+    if (col+1 < columns) links.push({index,next:index+1,x:x+spacing,z:z+1+Math.floor(random()*5),w:1,d:2});
+    if (row+1 < rows) links.push({index,next:index+columns,x:x+1+Math.floor(random()*5),z:z+spacing,w:2,d:1});
+
+    for (const dx of [2,6]) for (const dz of [2,6]) level.lights.push(point(x+dx,z+dz));
+    if (classroom) {
+      level.classroom = {x:x*TILE,z:z*TILE};
+      for (let dx=3; dx<=7; dx++) for (let dz=2; dz<=7; dz++) furnish(x+dx,z+dz,"chair");
+      continue;
+    }
+
+    // Les cloisons s’arrêtent avant les couloirs qui longent les ouvertures.
+    const layout = Math.floor(random()*4);
+    if (layout === 0) paint(x+4,z+3,1,3);
+    if (layout === 1) paint(x+3,z+4,3,1);
+    if (layout === 2) {
+      paint(x+3,z+3,1,3);
+      paint(x+4,z+5,2,1);
+    }
+    for (const [dx,dz] of [[2,3],[6,3],[2,6],[6,6]]) {
+      if (random() < .15 || (index === columns && dx === 2 && dz === 6)) continue;
+      furnish(x+dx,z+dz,random() < .23 ? "cabinet" : "desk",random() < .4);
+    }
+  }
+  for (let i=links.length-1;i>0;i--) {
+    const j = Math.floor(random()*(i+1));
+    [links[i],links[j]] = [links[j],links[i]];
+  }
+  const parents = Array.from({length:rows*columns},(_,i) => i);
+  const root = index => {
+    while (parents[index] !== index) index = parents[index];
+    return index;
+  };
+  // Relier toute la carte, puis conserver des boucles et des impasses.
+  for (const {index,next,x,z,w,d} of links) {
+    const a = root(index), b = root(next);
+    if (a !== b || index === columns || next === columns || random() < .22) {
+      paint(x,z,w,d,".");
+      parents[a] = b;
+    }
+  }
 }
 
 function tileAt(level, x, z) {
@@ -191,11 +234,13 @@ function blocked(level, x, z, radius = .28, avoidPits = false) {
     const tile = tileAt(level, x + dx, z + dz);
     if (tile === "#" || (avoidPits && (tile === "!" || tile === "O" || floorAt(level,x+dx,z+dz) > 0))) return true;
   }
-  if (level.chairs) {
-    // Les chaises sont aux intersections, les chemins passent au centre des cases.
+  if (level.furniture) {
+    // Les meubles laissent le passage entre les centres des cases.
     const col = Math.round(x/TILE), row = Math.round(z/TILE);
-    if (level.chairs.has(row*level.width+col) &&
-        Math.abs(x-col*TILE) < radius+.32 && Math.abs(z-row*TILE) < radius+.34) return true;
+    const furniture = level.furniture.get(row*level.width+col);
+    if (furniture && Math.abs(x-furniture.x) < radius+furniture.width/2 &&
+        Math.abs(z-furniture.z) < radius+furniture.depth/2) return true;
+    return false;
   }
   return level.objects.some(item => {
     if (item.open || (item.type !== "glass" && item.type !== "door")) return false;
@@ -217,8 +262,8 @@ function pathTo(level, from, to) {
     const col = cell % width;
     for (const next of [col > 0 ? cell - 1 : -1, col < width - 1 ? cell + 1 : -1, cell - width, cell + width]) {
       if (next < 0 || next >= previous.length || previous[next] !== -1) continue;
-      const node = point(next % width, Math.floor(next / width));
-      if (blocked(level, node.x, node.z, .34, true)) continue;
+      const x = next % width, z = Math.floor(next / width);
+      if (level.navigation ? !level.navigation[z][x] : blocked(level,center(x),center(z),.34,true)) continue;
       previous[next] = cell;
       if (next === goal) {
         const path = [];
