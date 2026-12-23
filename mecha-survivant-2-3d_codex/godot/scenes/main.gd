@@ -88,8 +88,9 @@ var _capture_grace := 0.0
 var _start_wave := 1
 var _gallery := false
 const DestroyerIntro := preload("res://fx/destroyer_intro.gd")
+const DestroyerLab := preload("res://world/destroyer_lab.gd")
 var _intro: DestroyerIntro
-var escape_ray: Node3D
+var lab: DestroyerLab
 var finale: Node3D
 var _panel_cursor := false
 var _switch_finger := -1
@@ -326,6 +327,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_pause()
 
 func toggle_auto_fire() -> void:
+	if lab != null:
+		return
 	auto_fire = not auto_fire
 	AudioManager.sfx("ui_click", -6.0)
 	_show_banner("TIR AUTO : %s" % ("OUI" if auto_fire else "NON"), 1.2)
@@ -347,9 +350,9 @@ func _touch_input(event: InputEvent) -> void:
 				return
 			if event.position.distance_to(dash_button_center()) < TOUCH_BUTTON_R * 1.3:
 				mech.try_dash()
-			elif event.position.distance_to(fire_button_center()) < TOUCH_BUTTON_R * 1.1:
+			elif lab == null and event.position.distance_to(fire_button_center()) < TOUCH_BUTTON_R * 1.1:
 				toggle_auto_fire()
-			elif mech.aoe_unlocked and event.position.distance_to(wave_button_center()) < TOUCH_BUTTON_R * 1.3:
+			elif lab == null and mech.aoe_unlocked and event.position.distance_to(wave_button_center()) < TOUCH_BUTTON_R * 1.3:
 				_shockwave()
 			elif event.position.x < vp.x * 0.4 and _stick_index < 0:
 				_stick_index = event.index
@@ -431,7 +434,7 @@ func _process(delta: float) -> void:
 			_end_intro()
 			GameState.running = true
 			if boss.pursuing:
-				_start_runway()
+				_start_lab(boss)
 				return
 			boss.announce()
 			_show_banner("LE DESTRUCTEUR D'UNIVERS", 2.0)
@@ -458,31 +461,35 @@ func _process(delta: float) -> void:
 
 	var enemies := get_tree().get_nodes_in_group("enemies")
 	var auto_target: Enemy = null
-	if escape_ray != null:
-		camera.yaw = -PI/2
-		camera.pitch = -0.16
-		var forward := -touch_stick_vec.y if GameState.touch_mode else Input.get_action_strength("move_forward")
-		mech.move_dir = Vector3.RIGHT if GameState.autopilot or forward > 0.15 else Vector3.ZERO
+	if lab != null and GameState.autopilot:
+		mech.move_dir = lab.pilot_move(mech.position)
+		if mech.move_dir.length_squared() > 0.01:
+			camera.yaw = lerp_angle(camera.yaw, atan2(-mech.move_dir.x, -mech.move_dir.z),
+				minf(1.0, delta * 6.0))
 	elif GameState.autopilot:
 		auto_target = _autopilot(delta, enemies)
 	else:
 		mech.move_dir = _read_move()
 	mech.aim_yaw = camera.yaw
-	var motion := mech.step(delta)
+	# Les améliorations de vitesse écourteraient le trajet devant le sas
+	# d'extraction. Le dash reste disponible pour semer le Destructeur.
+	var motion := mech.step(delta, Mech.BASE_SPEED if lab else INF)
 	if not mech.alive:
 		return
 	if challenge:
 		challenge.tick(delta, enemies)
-	var moved := village.move_circle(Vector2(mech.position.x, mech.position.z),
-		Vector2(motion.x, motion.z), .42 if mech.pilot else Mech.RADIUS)
+	var level := Village.current
+	var moved := mech.flat()
+	var displacement := Vector2(motion.x, motion.z)
+	var steps := maxi(1, ceili(displacement.length() / (Village.CELL * 0.5))) if lab else 1
+	for i in steps:
+		moved = level.move_circle(moved, displacement / steps, 0.42 if mech.pilot else Mech.RADIUS)
 	mech.position = Vector3(moved.x, 0.0, moved.y)
-	village.update_flow(moved)
+	level.update_flow(moved)
 
-	if escape_ray != null:
-		var target := escape_ray.position
-		escape_ray.visible = target.x - mech.position.x <= 44.0
+	if lab != null:
 		camera.follow(delta)
-		if target.x - mech.position.x <= 2.35:
+		if lab.advance(delta, mech.position):
 			_finish_sequence()
 		elif GameState.smoke_test:
 			_smoke_tick(delta, enemies)
@@ -573,6 +580,8 @@ func _separate(enemies: Array) -> void:
 				b.push -= f
 
 func _shockwave() -> void:
+	if lab != null:
+		return
 	if challenge and challenge.interact():
 		return
 	if not mech.try_shockwave():
@@ -647,6 +656,7 @@ func _autopilot(delta: float, enemies: Array) -> Enemy:
 	return target
 
 func _smoke_tick(delta: float, enemies: Array) -> void:
+	var level := Village.current
 	if int(_time / 10.0) != int((_time - delta) / 10.0):
 		print("[smoke] t=%.0f s  vague %d  vivants %d  à venir %d  détruits %d  pouvoirs %d" % [
 			_time, GameState.wave, enemies.size(), waves.remaining_to_spawn, kills,
@@ -657,7 +667,7 @@ func _smoke_tick(delta: float, enemies: Array) -> void:
 			var eye := mech.center() + Vector3(0, 0.6, 0)
 			print("[smoke]   %s : phase %d/%d, %.0f/%.0f PV, à %.0f m, %s" % [boss.display_name,
 				boss.phase + 1, boss.phase_count(), boss.hp, boss.max_hp, boss.distance_to_mech(),
-				"visible" if village.segment_hit(eye, boss.aim_point(), 0.4) == null else "caché"])
+				"visible" if level.segment_hit(eye, boss.aim_point(), 0.4) == null else "caché"])
 	if _time > _smoke_budget:
 		print("[smoke] ÉCHEC : %.0f s de jeu sans conclure %d vague(s) (vague %d, %d ennemis restants)" % [
 			_time, _smoke_waves, GameState.wave, waves.remaining()])
@@ -668,8 +678,8 @@ func _smoke_tick(delta: float, enemies: Array) -> void:
 				continue
 			print("[smoke]   reste %s à %.0f m (%.0f, %.0f), %s, %s, %s" % [e.type_id, e.distance_to_mech(),
 				e.position.x, e.position.z,
-				"visible" if village.segment_hit(eye, e.aim_point(), 0.4) == null else "caché",
-				"accessible" if village.is_reachable(e.flat()) else "HORS ZONE",
+				"visible" if level.segment_hit(eye, e.aim_point(), 0.4) == null else "caché",
+				"accessible" if level.is_reachable(e.flat()) else "HORS ZONE",
 				"immunisé" if e.is_damage_immune() else "touchable"])
 		get_tree().quit(1)
 
@@ -790,9 +800,7 @@ func _clear_transients() -> void:
 	if challenge and challenge.statue:
 		challenge.statue.queue_free()
 	challenge = null
-	if escape_ray != null:
-		escape_ray.queue_free()
-		escape_ray = null
+	_leave_lab()
 	if finale != null:
 		finale.queue_free()
 		finale = null
@@ -879,6 +887,7 @@ func _escape() -> void:
 	GameState.running = false
 	_firing = false
 	_release_stick()
+	_look_index = -1
 	hud.hide()
 	_banner_t = 0
 	var boss := waves.boss as DestroyerBoss
@@ -897,31 +906,51 @@ func _escape() -> void:
 	boss.add_child(_intro)
 	_intro.advance(0.0,camera)
 
-func _start_runway() -> void:
-	escape_ray = Shapes.pivot(self,mech.position + Vector3.RIGHT*86)
-	escape_ray.hide()
-	var gold := Shapes.glow_mat(Color("ffdd24"),2.4)
-	Shapes.cylinder(escape_ray,0.65,78,Vector3.UP*39,gold,16)
-	for i in 3:
-		var ring := Shapes.ring(escape_ray,0.93,gold,0.12+i*0.37)
-		ring.scale = Vector3(2.3-i*0.38,0.08,2.3-i*0.38)
-	_show_banner("AVANCE TOUT DROIT !", 4.0)
+func _start_lab(boss: DestroyerBoss) -> void:
+	for child in get_children():
+		if child is Bullet or child is GroundHazard or child is Pickup:
+			child.hide()
+			child.queue_free()
+	lab = DestroyerLab.new()
+	add_child(lab)
+	lab.generate()
+	village.hide()
+	camera.environment = lab.lighting()
+	camera.aim_enemy = null
+	mech.position = lab.start_position()
+	boss.position = mech.position - Vector3.RIGHT * 13.0
+	boss._body.scale = Vector3.ONE
+	boss.push = Vector3.ZERO
+	camera.current_dist = CameraRig.DIST
+	camera.follow(0.0)
+	_show_banner("LABORATOIRE   •   SUIS LES SAS", 3.5)
 	AudioManager.sfx("titan_charge")
 	if GameState.smoke_test:
-		print("[smoke] fuite vers ",escape_ray.position)
+		print("[smoke] poursuite dans le laboratoire")
+
+func _leave_lab() -> void:
+	if lab == null:
+		return
+	lab.hide()
+	lab.queue_free()
+	lab = null
+	Village.current = village
+	village.show()
+	camera.environment = null
 
 func _finish_sequence() -> void:
+	if GameState.smoke_test:
+		print("[smoke] sortie du laboratoire après %.1f s — retour en ville" % lab.elapsed)
 	GameState.running = false
 	camera.cockpit = false
 	_firing = false
 	_release_stick()
 	hud.hide()
 	_banner.hide()
+	_leave_lab()
 	finale = preload("res://fx/finale.gd").new()
-	finale.position = escape_ray.position
-	finale.rotation.y = -PI/2
-	escape_ray.queue_free()
-	escape_ray = null
+	finale.position = village.start_position() - Vector3.RIGHT * 6.0
+	finale.rotation.y = PI / 2.0
 	add_child(finale)
 	finale.begin(mech,waves.boss,camera)
 

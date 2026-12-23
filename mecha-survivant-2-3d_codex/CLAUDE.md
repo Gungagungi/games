@@ -259,6 +259,15 @@ joue avec les pouvoirs et le tier d'une partie menée à la vague 30 ;
 `GameState.special_level` coupe la conclusion de vague. Sa gemme dorée
 termine le jeu et débloque le Cristal (`Progress.unlock_crystal()`).
 
+Après la cinquième phase, le Destructeur poursuit le mech dans un laboratoire
+de six secteurs reliés par des sas alternés (`world/destroyer_lab.gd`). Il
+suit les passages à 88 % de la vitesse de marche de base du mech, qui sert
+aussi de limite dans le laboratoire pour garder le rythme de la poursuite.
+Le dash reste disponible. L’extraction
+s’ouvre après 60 s de jeu et se déclenche en atteignant la balise du dernier
+secteur. Le mech revient alors sur la place de la ville pour la cinématique
+du tir laser et de la gemme. Le raccourci PHASE 5 emprunte la même poursuite.
+
 ## Skins
 
 `systems/skins.gd` (`Skins.LIST`) : vingt skins, chacun avec un seuil de

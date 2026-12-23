@@ -417,7 +417,7 @@ func try_shockwave() -> bool:
 	return true
 
 ## Avance les minuteries et renvoie le déplacement voulu pour cette frame.
-func step(delta: float) -> Vector3:
+func step(delta: float, walk_speed_limit := INF) -> Vector3:
 	invuln = maxf(0.0, invuln - delta)
 	dash_cd = maxf(0.0, dash_cd - delta)
 	aoe_cd = maxf(0.0, aoe_cd - delta)
@@ -437,7 +437,7 @@ func step(delta: float) -> Vector3:
 		_dash_time -= delta
 		motion = _dash_dir * DASH_SPEED * delta
 	else:
-		motion = move_dir * speed * delta
+		motion = move_dir * minf(speed, walk_speed_limit) * delta
 	_animate(delta, motion.length() / maxf(delta, 0.0001))
 	return motion
 

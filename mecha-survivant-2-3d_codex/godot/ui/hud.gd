@@ -38,20 +38,11 @@ func _draw() -> void:
 		return
 	if game.camera.cockpit:
 		preload("res://ui/cockpit.gd").draw(self,vp)
-	_draw_crosshair(vp * 0.5)
-	_draw_top_left()
-	var goal: Node3D = game.escape_ray
-	if goal:
-		var v: Vector3 = goal.global_position - mech.position
-		var dir := Vector2(v.dot(game.camera.right_flat()),-v.dot(game.camera.forward_flat())).normalized()
-		var p := Vector2(vp.x/2,80)
-		draw_circle(p,32,Color("031429de"))
-		draw_colored_polygon(PackedVector2Array([p+dir*27,p-dir*15+dir.orthogonal()*15,
-			p-dir*7,p-dir*15-dir.orthogonal()*15]),Color("ffdf40"))
-		_text(p+Vector2(-89,54),"RAYON   %d m" % ceili(v.length()),22,Color("ffe651"))
-		var gap := mech.position.distance_to(game.waves.boss.position)
-		_text(p+Vector2(-89,80),"DERRIÈRE   %d m" % ceili(gap),19,Color("ff835c"))
+	if game.lab:
+		_draw_lab(vp, mech)
 	else:
+		_draw_crosshair(vp * 0.5)
+		_draw_top_left()
 		_draw_boss_bar(vp)
 	_draw_bars(vp, mech)
 	if not GameState.touch_mode:
@@ -59,6 +50,26 @@ func _draw() -> void:
 	_draw_radar(Vector2(vp.x - RADAR_SIZE - 24, RADAR_SIZE + 24))
 	if GameState.touch_mode:
 		_draw_touch(vp, mech)
+
+func _draw_lab(vp: Vector2, mech: Mech) -> void:
+	var lab = game.lab
+	var door: int = lab.next_door(mech.position)
+	var goal: Vector3 = lab.guide_point(door)
+	var offset := goal - mech.position
+	var dir := Vector2(offset.dot(game.camera.right_flat()), -offset.dot(game.camera.forward_flat())).normalized()
+	var p := Vector2(vp.x * 0.5 - 115, 44)
+	draw_rect(Rect2(p - Vector2(30, 29), Vector2(290, 76)), Color("06152be8"))
+	draw_circle(p, 22, Color("15374c"))
+	draw_colored_polygon(PackedVector2Array([p + dir * 16, p - dir * 8 + dir.orthogonal() * 9,
+		p - dir * 4, p - dir * 8 - dir.orthogonal() * 9]), Color("ffce81"))
+	var destination := "SORTIE" if goal == lab.extraction else "SAS %02d" % (door + 2)
+	_text(p + Vector2(35, -4), "%s   ·   %d m" % [destination, ceili(offset.length())],
+		22, Color("fff0cb"))
+	var seconds := ceili(maxf(0.0, lab.DURATION - lab.elapsed))
+	var status := "EXTRACTION OUVERTE" if seconds == 0 else "EXTRACTION DANS %d s" % seconds
+	_text(p + Vector2(35, 25), status, 17, Color("82ffdd") if seconds == 0 else Color("acd9e5"))
+	var gap := mech.position.distance_to(game.waves.boss.position)
+	_text(Vector2(24, 42), "LE DESTRUCTEUR   %d m" % ceili(gap), 21, Color("ff9c77"))
 
 func _draw_vignettes(vp: Vector2, mech: Mech) -> void:
 	if game.hurt_vignette > 0.0:
@@ -181,9 +192,10 @@ func _draw_bars(vp: Vector2, mech: Mech) -> void:
 ## recharge qui descend, cadre doré quand elle est prête.
 func _draw_skills(origin: Vector2, mech: Mech) -> void:
 	var slots := [["speed", "MAJ", mech.dash_cd / maxf(mech.dash_cooldown, 0.01), mech.can_dash(), mech.dash_cd]]
-	slots.append(["firerate", "T  " + ("AUTO" if game.auto_fire else "MANUEL"), 0.0, game.auto_fire, 0.0])
-	if mech.aoe_unlocked:
-		slots.append(["aoe", "F", mech.aoe_cd / maxf(mech.aoe_cooldown, 0.01), mech.aoe_cd <= 0.0, mech.aoe_cd])
+	if not game.lab:
+		slots.append(["firerate", "T  " + ("AUTO" if game.auto_fire else "MANUEL"), 0.0, game.auto_fire, 0.0])
+		if mech.aoe_unlocked:
+			slots.append(["aoe", "F", mech.aoe_cd / maxf(mech.aoe_cooldown, 0.01), mech.aoe_cd <= 0.0, mech.aoe_cd])
 	for i in slots.size():
 		var s: Array = slots[i]
 		var r := Rect2(origin + Vector2(i * (SLOT + 10), 0), Vector2(SLOT, SLOT))
@@ -254,6 +266,8 @@ func _draw_touch(vp: Vector2, mech: Mech) -> void:
 	else:
 		_text(Vector2(30, vp.y - 80), "← glisser pour marcher", 16, Color(1, 1, 1, 0.45))
 	_touch_button(game.dash_button_center(), "DASH", mech.can_dash(), Color(0.3, 0.8, 1.0))
+	if game.lab:
+		return
 	_touch_button(game.fire_button_center(), "TIR ON" if game.auto_fire else "TIR OFF", game.auto_fire,
 		Color(1.0, 0.75, 0.3))
 	if mech.aoe_unlocked:

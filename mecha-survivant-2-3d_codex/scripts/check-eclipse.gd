@@ -154,16 +154,30 @@ func _initialize():
 			b.take_damage(99999,b.position)
 		assert(b.alive and b.hp==0 and b.is_damage_immune())
 		b.take_damage(99999,b.position)
+		g._intro.elapsed = 8.49
+		g._process(.05)
+		var lab = g.lab
+		assert(lab and not v.visible and g.camera.environment)
 		var d = b.distance_to_mech()
 		b._behaviour(0.1)
-		assert(b.alive and b.distance_to_mech()<d and b.hp==0)
-		var target = g.escape_ray.position
-		assert(v.is_reachable(Vector2(target.x,target.z)))
+		assert(b.alive and is_equal_approx(d - b.distance_to_mech(), g.mech.BASE_SPEED * b.PURSUIT_SPEED_RATIO * 0.1))
+		assert(lab.is_reachable(Vector2(lab.extraction.x, lab.extraction.z)))
+		g._pause()
+		g._process(.1)
+		assert(lab.elapsed == 0.0)
+		g._resume_or_start()
 		var points = progress.points
-		g.mech.position=target
-		g._process(.01)
+		gs.autopilot = true
+		while lab.elapsed < 65.0 and g.lab:
+			g._process(.05)
+			if g.lab:
+				b._process(.05)
+		gs.autopilot = false
+		assert(lab.elapsed >= lab.DURATION and lab.elapsed < 65.0)
+		assert(g.lab == null and v.visible and g.camera.environment == null)
 		assert(g.finale!=null and not gs.running)
 		var f = g.finale
+		assert(f.position.distance_to(v.start_position()) <= 6.0)
 		f.advance(1.55)
 		var tip = f.beam.to_global(Vector3.UP*0.5)
 		assert(tip.distance_to(b.anchor_point(b.CORE))<.01)
@@ -216,7 +230,7 @@ func _initialize():
 			assert(progress.feats==2)
 			g.mech.position = mode.statue.position
 			g._shockwave()
-			assert(mode.beam and not g.escape_ray)
+			assert(mode.beam and not g.lab)
 			mode.tick(.8,get_nodes_in_group("enemies"))
 			assert(progress.feats==6)
 	assert(mode.specials >= 10 and progress.feats==14)

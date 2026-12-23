@@ -41,6 +41,7 @@ const POTION_CAP := 3
 const POTION_MIN_DIST := 140.0 * Units.PX
 const POTION_MAX_DIST := 320.0 * Units.PX
 const LUNGE_SPEED := 3.5
+const PURSUIT_SPEED_RATIO := 0.88
 
 var _visor_cd := 1.5
 var _fan_cd := FAN_INTERVAL
@@ -184,7 +185,14 @@ func _pace() -> float:
 
 func _behaviour(delta: float) -> void:
 	if pursuing:
-		_chase(delta,mech.speed*1.1/speed)
+		var level := Village.current
+		var here := flat()
+		var direction := level.flow_dir(here, mech_flat())
+		var step := minf(delta, 0.1 * Engine.time_scale)
+		var motion := direction * Mech.BASE_SPEED * PURSUIT_SPEED_RATIO * step
+		var moved := level.move_circle(here, motion, WALL_RADIUS)
+		position = Vector3(moved.x, position.y, moved.y)
+		_face(moved - here, delta)
 		return
 	if _lunge > 0.0:
 		_lunge -= delta
@@ -383,6 +391,9 @@ func _animate(delta: float) -> void:
 	_core_mat.albedo_color = Color(base.r * c, base.g * c, base.b * c)
 	var w := 0.9 + 0.5 * maxf(0.0, sin(_phase * (4.0 + phase))) * (0.35 + 0.12 * phase)
 	_conduit_mat.albedo_color = Color(base.r * w, base.g * w, base.b * w)
+
+func _deals_no_contact_damage() -> bool:
+	return pursuing and not sees_mech()
 
 func die() -> void:
 	if not alive or pursuing:
