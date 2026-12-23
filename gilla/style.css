@@ -133,3 +133,18 @@ dialog dd { margin: 0; }
   .mission { max-width: 54%; }
   #stock { font-size: 10px; }
 }
+
+dialog:has(.shop) { border-radius: 20px; border: 3px solid #94684c; background: radial-gradient(ellipse at top, #382322, #130e10); }
+.crusher { position: absolute; right: 22px; top: 24px; width: 52px; }
+.balance { color: #ffce82; font: bold 15px var(--mono); }
+.shelf { display: grid; grid-template-columns: repeat(auto-fit,minmax(112px,1fr)); gap: 9px; margin: 15px 0; }
+.shelf div { display: grid; justify-items: center; gap: 6px; background: #100d0d; padding: 9px 3px; border-radius: 12px; border: 1px solid #654234; font-size: 13px; }
+.shelf svg { width: 64px; }
+.shelf button { background: #a53d2f; border: 1px solid #ee8b6a; border-radius: 14px; padding: 8px; min-width: 95px; }
+.shelf button:hover:enabled { background: #c04a38; }
+.shelf button:disabled { opacity: .48; cursor: default; }
+.shop small { color: #e4c4ae; }
+#swatch { position: relative; border-radius: 50%; width: 24px; height: 24px; }
+#swatch::after { content: "••"; position: absolute; inset: 3px 0 0; text-align: center; }
+#swatch svg { position: absolute; width: 38px; left: -8px; bottom: 11px; }
+@media (max-width: 420px) { dialog:has(.shop) { padding: 15px; } .crusher { width: 36px; top: 14px; } }

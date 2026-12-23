@@ -14,7 +14,7 @@ const LEVELS = {
 const CREATURES = {
   griner: {name: "Le Griner", speed: 3.6, scale: 1.15},
   baby: {name: "Le bébé singe", speed: 5.25, scale: .54},
-  angel: {name: "L’ange pleureur", speed: 4.1, scale: 1.1},
+  angel: {name: "L’ange pleureur", speed: 4.1, scale: 2.05},
   ape: {name: "Le singe à quatre pattes", speed: 3.85, scale: .89},
   miner: {name: "Le singe de la mine", speed: 4.2, scale: 1.29},
   mannequin: {name: "Le mannequin blanc", speed: 3.5, scale: 1.15},
@@ -73,9 +73,9 @@ function makeLevel(id, versus = false, role = "explorer") {
     paint(19, 5, 2, 1);
     paint(19, 13, 2, 1);
     object("palette", 4, 9, {z: center(9) + 2.05});
-    object("dynamite", 7, 9);
-    object("dynamite", 13, 9);
-    object("dynamite", 21, 14);
+    object("shop", 7, 9);
+    object("shop", 13, 9);
+    object("shop", 21, 14);
     object("lift", 23, 9, {x: center(23) + .98});
     actor("griner", 13, 5);
     actor("baby", 14, 14);
@@ -94,8 +94,8 @@ function makeLevel(id, versus = false, role = "explorer") {
     paint(19, 13, 4, 1);
     paint(16, 6, 2, 2, "!");
     paint(20, 7, 2, 3, "!");
-    object("dynamite", 3, 8);
-    object("dynamite", 14, 11);
+    object("shop", 3, 8);
+    object("shop", 14, 11);
     paint(23, 8, 1, 1, "O");
     object("hole", 23, 8);
     for (const [col, row, scale] of [[12, 5, 1.1], [13, 13, 1.3], [16, 3, 1.1], [16, 9, 1.2],
@@ -132,9 +132,9 @@ function makeLevel(id, versus = false, role = "explorer") {
       actor("bot", 3, 13, {color: PALETTE[5][1]});
       actor("griner", 11, 10);
     } else {
-      object("dynamite", 4, 10);
-      object("dynamite", 11, 8);
-      object("dynamite", 19, 16);
+      object("shop", 4, 10);
+      object("shop", 11, 8);
+      object("shop", 19, 16);
       object("exit", 23, 18, {x: center(23) + .98});
       actor("mannequin", 8, 9);
       actor("spider", 18, 15);

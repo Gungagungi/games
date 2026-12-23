@@ -191,7 +191,7 @@ function toMenu() {
 }
 
 function spawn() {
-  player = {...level.spawn, pitch: 0, height: 0, velocity: 0, stamina: 1, step: 0, safeUntil: time + 2.2};
+  player = {...level.spawn, pitch: 0, height: 0, velocity: 0, stamina: 1, step: 0, swing: 0, safeUntil: time + 2.2};
   if (round.role === "griner") {
     const griner = level.actors.find(actor => actor.type === "griner");
     player.x = griner.x;
@@ -256,9 +256,10 @@ function start(mode, role = "explorer") {
     return;
   }
   time = 0;
-  round = {mode, role, dynamite: 0, left: 80, caught: 0, screamAt: 0, crossedWater: false};
+  $("#swatch").replaceChildren();
+  round = {mode, role, tokens: 4, owned: new Set(), dynamite: 0, left: 80, caught: 0, screamAt: 0, crossedWater: false};
   enterLevel(mode === "normal" ? "prison" : "maze");
-  tell(mode === "normal" ? "Choisissez votre couleur au tableau. Seule la dynamite tue les monstres." :
+  tell(mode === "normal" ? "E au tableau pour la couleur, au stand pour la dynamite et les accessoires." :
     role === "griner" ? `F pour hurler et les figer. ${touchQuery.matches ? "E" : "X ou clic gauche"} pour les dévorer.` : "Tenez 80 secondes face au Griner.", 6);
   lockPointer();
 }
@@ -408,6 +409,66 @@ function palettePanel() {
   showPanel("Couleur du personnage", "Salle de départ", palette, [["Reprendre", resume]]);
 }
 
+const goods = [
+  ["charge","Dynamite",1,"stock",'<path d="M33 14Q33 3 46 7" fill="none" stroke="#fdc280" stroke-width="3"/><rect x="17" y="13" width="31" height="31" rx="6" fill="#db4236"/><path d="M26 14V43M38 14V43" stroke="#912425" stroke-width="3"/><path d="M16 24H49V33H16" fill="#ffcc88"/>'],
+  ["crown","Couronne",3,"hat",'<path d="M10 12L23 24L32 6L41 24L54 12L48 40H16Z" fill="#fcb941"/><path d="M16 35H48" stroke="#ffe8a6" stroke-width="4"/><path d="M32 20L37 26L32 32L27 26Z" fill="#ce3031"/>'],
+  ["top","Haut-de-forme",2,"hat",'<path d="M18 37L15 7Q32 3 49 7L46 37" fill="#867299"/><path d="M18 30H46" stroke="#d05246" stroke-width="7"/><ellipse cx="32" cy="37" rx="27" ry="5" fill="#b09cc6"/>'],
+  ["helmet","Casque",2,"hat",'<path d="M10 36Q10 10 32 10T54 36" fill="#e58a31"/><rect x="6" y="33" width="52" height="7" rx="3" fill="#ffcb64"/><circle cx="32" cy="23" r="9" stroke="#664135" stroke-width="4" fill="#ffffcd"/>'],
+  ...[["iron","Pioche en fer",2,"#b5cad1"],["gold","Pioche en or",3,"#ffc453"]].map(([id,name,cost,color]) =>
+    [id,name,cost,"pick",`<g transform="rotate(36 32 24)"><rect x="29" y="3" width="6" height="45" rx="3" fill="#be7444"/><path d="M5 22Q29 -9 59 22Q32 10 5 22" fill="${color}"/></g>`])
+];
+
+function icon(id) {
+  return `<svg viewBox="0 0 64 50" aria-hidden="true">${goods.find(g => g[0] === id)[4]}</svg>`;
+}
+
+function shopPanel(item) {
+  viewState("pause");
+  if (!item.visited) {
+    item.visited = true;
+    round.tokens += 2;
+  }
+  const shop = document.createElement("div");
+  shop.className = "shop";
+  shop.innerHTML = `<svg class="crusher" viewBox="0 0 60 50" aria-hidden="true">
+    <path d="M3 3H57L46 23V42H14V23Z" fill="#916c51" stroke="#efb56f" stroke-width="3"/>
+    <path d="M11 12H49" stroke="#39211d" stroke-width="6"/>
+    <g fill="#382928" stroke="#efcd9b" stroke-width="5" stroke-dasharray="5 3">
+    <circle cx="20" cy="30" r="10"/><circle cx="40" cy="30" r="10"/></g></svg>
+    <div class="balance" aria-live="polite"></div><div class="shelf"></div>
+    <small>+2 jetons par nouveau stand · Accessoires et pioches décoratifs</small>`;
+  const shelf = shop.querySelector(".shelf");
+  function refresh() {
+    shop.querySelector(".balance").textContent = `${round.tokens} jetons · Dynamite × ${round.dynamite}`;
+    goods.forEach(([id,name,price,slot],i) => {
+      const button = shelf.children[i].querySelector("button");
+      const owned = round.owned.has(id);
+      button.disabled = !owned && price > round.tokens;
+      button.textContent = owned ? round[slot] === id ? "Retirer" : "Équiper" : `Acheter · ${price}`;
+      button.setAttribute("aria-label", button.textContent + " · " + name);
+    });
+  }
+  for (const [id,name,price,slot] of goods) {
+    const card = document.createElement("div");
+    card.innerHTML = `${icon(id)}<strong>${name}</strong><button type="button"></button>`;
+    card.querySelector("button").onclick = () => {
+      if (!round.owned.has(id)) {
+        if (round.tokens < price) return;
+        round.tokens -= price;
+        if (slot === "stock") round.dynamite++;
+        else round.owned.add(id);
+      }
+      if (slot !== "stock") round[slot] = round[slot] === id ? null : id;
+      $("#swatch").innerHTML = round.hat ? icon(round.hat) : "";
+      effect("pickup");
+      refresh();
+    };
+    shelf.append(card);
+  }
+  refresh();
+  showPanel("Le comptoir", "Distributeur de la mine", shop, [["Reprendre", resume]]);
+}
+
 function itemCount(type) {
   const items = level.objects.filter(item => item.type === type);
   return items.filter(item => item.open).length;
@@ -420,7 +481,7 @@ function facing(item) {
 }
 
 const interactText = {
-  palette: "Choisir sa couleur", dynamite: "Prendre la dynamite", button: "Appuyer sur le bouton rouge",
+  palette: "Choisir sa couleur", shop: "Ouvrir le comptoir", button: "Appuyer sur le bouton rouge",
   lift: "Prendre l’ascenseur", hole: "Sauter dans le trou", exit: "Ouvrir la sortie", bot: "Dévorer le survivant"
 };
 
@@ -440,11 +501,8 @@ function interact(item) {
   case "palette":
     palettePanel();
     break;
-  case "dynamite":
-    item.used = true;
-    round.dynamite++;
-    effect("pickup");
-    tell("Dynamite récupérée. F pour la lancer.");
+  case "shop":
+    shopPanel(item);
     break;
   case "button": {
     if (itemCount("glass") < 2) {
@@ -593,6 +651,7 @@ function walk(dt) {
     if (!player.height) player.velocity = 0;
   }
   if (!blocked(level,player.x,player.z,.42,true)) player.lastGround = {x:player.x,z:player.z};
+  let moved = 0;
   if (length > .01) {
     const stride = (swimming ? 3.2 : round.role === "griner" ? (sprint ? 8.3 : 6.05) : (sprint ? 8.5 : 5.2)) * dt;
     const dx = (Math.sin(player.yaw)*forward + Math.cos(player.yaw)*lateral) / Math.max(1,length) * stride;
@@ -606,14 +665,19 @@ function walk(dt) {
       }
     }
     const before = {x: player.x, z: player.z};
-    if (!blocked(level,player.x+dx,player.z)) player.x += dx;
-    if (!blocked(level,player.x,player.z+dz)) player.z += dz;
-    player.step += distance(before,player);
+    const canWalk = (x,z) => !blocked(level,x,z) && !level.objects.some(item =>
+      item.type === "shop" && Math.abs(x-item.x)<.72 && Math.abs(z-item.z)<1.17);
+    if (canWalk(player.x+dx,player.z)) player.x += dx;
+    if (canWalk(player.x,player.z+dz)) player.z += dz;
+    moved = distance(before,player);
+    player.step += moved;
     if (player.step >= 2.0 && player.height < .03) {
       player.step %= 2.0;
       effect(swimming ? "splash" : "step");
     }
   }
+  const amplitude = moved && !player.height && !reducedMotion.matches ? Math.sin(player.step*Math.PI) : 0;
+  player.swing += (amplitude-player.swing)*Math.min(1,dt*14);
   const ground = tileAt(level,player.x,player.z);
   if (ground === "!" && player.height < .16) die(null);
   if (ground === "O" && player.height < .16) interact(level.objects.find(item => item.type === "hole"));
@@ -723,7 +787,7 @@ function updateActors(dt) {
 
 function die(actor) {
   if (state !== "playing") return;
-  death = {actor, x:player.x, z:player.z, started: performance.now(), color:PALETTE[colorIndex][1]};
+  death = {actor, hat:round.hat, x:player.x, z:player.z, started: performance.now(), color:PALETTE[colorIndex][1]};
   effect(actor ? "scream" : "fall");
   // En solo, garder la souris verrouillée pour reprendre dès la réapparition.
   clearControls();
@@ -849,7 +913,7 @@ function draw() {
       vertices[i+2] = corpse.z+(y-.82*fade)*.65;
     }
   }
-  const {box,gem} = mesh(vertices);
+  const {box,gem,limb,oval} = mesh(vertices);
   for (const charge of charges) box(charge.x,charge.y,charge.z,.28,.14,.16,[.93,.11,.08],3);
   for (const p of particles) gem(p.x,p.y,p.z,.033+p.life*.063,.044+p.life*.063,.06,p.color,p.life,3);
   if (state === "playing") {
@@ -867,15 +931,32 @@ function draw() {
       }
     }
     for (const side of [-1,1]) {
-      const handY = swimming ? -.41+side*Math.sin(player.step*3.14)*.15 : -.51+side*Math.sin(player.step*3.14)*.034;
+      const swing = side*player.swing;
+      const aspect = Math.min(1,canvas.width/canvas.height);
+      const x = side*(.645*aspect-.18*bite-.04*swing);
+      const y = -.532*aspect+.045*swing+.16*bite;
+      const z = .79+.10*swing;
+      const elbow = [side*.715*aspect,-.235*aspect,.59];
+      const wrist = [x,y+.084,z-.049];
+      const sleeve = tone(color,.83);
+      limb([side*.86*aspect,-.073*aspect,.42],elbow,.121,sleeve,.11);
+      oval(...elbow,.11,.11,.11,sleeve);
+      limb(elbow,wrist,.108,sleeve,.076);
+      oval(...wrist,.081,.079,.081,tone(color,.54));
+      oval(x,y,z,.086,.102,.088,color);
+      oval(x-side*.067,y+.009,z+.038,.039,.064,.043,color);
       if (hunter) {
-        const x = side*(.48-.24*bite);
-        gem(x,handY+.15*bite,.86,.14,.16,.29,color);
-        for (let i=-1;i<=1;i++) gem(x+i*.059,handY+.15+.15*bite,.96,.04,.16,.05,[.45,.09,.07]);
-        continue;
+        for (let i=-1;i<=1;i++) limb([x+i*.042,y,z],[x+i*.054,y-.125+.24*bite,z+.11],.026,[.59,.08,.05],0);
+      } else if (side === 1 && round.pick) {
+        const metal = round.pick === "iron" ? [.72,.83,.88] : [1,.65,.16];
+        const pivot = [x-.119,y+.281*aspect,z+.143];
+        limb([x+.065,y-.15,z-.08],pivot,.026,brass,.022);
+        for (const dir of [-1,1]) {
+          const bend = [pivot[0]+dir*.11,pivot[1]+dir*.044-.019,pivot[2]];
+          limb(pivot,bend,.047,metal,.032);
+          limb(bend,[pivot[0]+dir*.216,pivot[1]+dir*.086-.09,pivot[2]],.032,metal,0);
+        }
       }
-      box(side*.48,handY,.84,.115,.115,.30,tone(color,.58),3);
-      box(side*.48,handY+.017,1.005,.121,.113,.146,tone(color,.92),3);
     }
     for (let i=start; i<vertices.length; i+=10) {
       const x = vertices[i], y = vertices[i+1], z = vertices[i+2];

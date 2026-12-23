@@ -47,14 +47,13 @@ float noise(vec3 p) {
 void main() {
   vec3 p = vWorld;
   float d = length(vView);
-  float texture = .9 + .17 * noise(floor(p * 18.0)) + .09 * noise(floor(p * 3.3));
+  float texture = .97 + .08 * noise(floor(p * 94.0));
   vec3 color = vColor * texture;
   float alpha = 1.0;
   if (vMaterial > .5 && vMaterial < 1.5) {
-    vec3 seam = step(vec3(.985), fract(p * vec3(1.0 / 3.0, .66, 1.0 / 3.0) + .002));
-    float joints = dot(seam, vec3(1.0) - abs(vNormal));
-    color *= 1.0 - clamp(joints, 0.0, 1.0) * .32;
-    color *= .85 + .15 * noise(floor(p * vec3(.34, 1.9, .34)));
+    vec3 grain = p + .12*sin(p.zxy*3.2+p.yzx);
+    color *= .94 + .05*sin(dot(grain,vec3(3.1,1.2,1.4))) + .06*noise(floor(grain*19.1));
+    color *= .76 + .24*smoothstep(.0,1.4,p.y);
   }
   if (vMaterial > 1.5 && vMaterial < 2.5) {
     float wave = sin(5.5 * p.z + sin(p.x * 2.6 + uTime * 2.0)) + sin(9.0 * p.x + p.z * 3.0 - uTime * 3.0);
@@ -91,7 +90,7 @@ void main() {
 }`;
 
 function makeRenderer(canvas) {
-  const gl = canvas.getContext("webgl", {alpha: false, antialias: false});
+  const gl = canvas.getContext("webgl", {alpha: false, antialias: true});
   if (!gl) return null;
   const program = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertexSource], [gl.FRAGMENT_SHADER, fragmentSource]]) {
@@ -211,7 +210,44 @@ function mesh(out) {
       face([[x,y-height,z],u,v], tone(color, .55 + i*.052), normal, material);
     }
   }
-  return {face, box, plane, gem};
+  // Segment articulé entre deux points, avec une extrémité effilée.
+  function limb(a,b,r,color,end=r*.7) {
+    const [dx,dy,dz] = b.map((n,i) => n-a[i]);
+    const length = Math.hypot(dx,dy,dz);
+    const horizontal = Math.hypot(dx,dz);
+    const u = horizontal ? [dz/horizontal,0,-dx/horizontal] : [1,0,0];
+    const v = [dy*u[2],dz*u[0]-dx*u[2],-dy*u[0]].map(n=>n/length);
+    const ring = Array.from({length:8},(_,i) => u.map((c,j) =>
+      c*Math.cos(i*Math.PI/4)+v[j]*Math.sin(i*Math.PI/4)));
+    const shift = (p,n,k) => p.map((c,i)=>c+n[i]*k);
+    for (let i=0;i<8;i++) {
+      const n = ring[i], m = ring[(i+1)%8];
+      face([shift(a,n,r),shift(a,m,r),shift(b,m,end),shift(b,n,end)],color,n);
+    }
+  }
+  function oval(x,y,z,rx,ry,rz,color,material=0) {
+    const start = out.length;
+    const ring = angle => Array.from({length:12},(_,i) => [
+      x+rx*Math.cos(angle)*Math.cos(i*Math.PI/6), y+ry*Math.sin(angle),
+      z+rz*Math.cos(angle)*Math.sin(i*Math.PI/6)]);
+    let low = ring(-Math.PI/2);
+    for (let j=1;j<=6;j++) {
+      const high = ring((j-3)*Math.PI/6);
+      for (let i=0;i<12;i++) {
+        const k = (i+1)%12;
+        face([low[i],low[k],high[k],high[i]],color,[0,0,0],material);
+      }
+      low = high;
+    }
+    for (let i=start;i<out.length;i+=10) {
+      const nx = (out[i]-x)/(rx*rx), ny = (out[i+1]-y)/(ry*ry), nz = (out[i+2]-z)/(rz*rz);
+      const length = Math.hypot(nx,ny,nz);
+      out[i+6]=nx/length;
+      out[i+7]=ny/length;
+      out[i+8]=nz/length;
+    }
+  }
+  return {face, box, plane, gem, limb, oval};
 }
 
 function mapGeometry(level) {
@@ -306,7 +342,7 @@ const green = [.28,.78,.43];
 const brass = [.77,.49,.18];
 
 function objectModel(vertices, glassVertices, item, time) {
-  const {box, gem, plane} = mesh(vertices);
+  const {box, gem, plane, oval, limb} = mesh(vertices);
   const {x,z,type} = item;
   if (type === "glass") {
     for (const side of [-1,1]) box(x,1.66,z+side*1.46,.22,3.32,.10,iron);
@@ -345,11 +381,34 @@ function objectModel(vertices, glassVertices, item, time) {
     box(x,1.79,z,.2,1.33,2.32,[.29,.21,.16],1);
     PALETTE.forEach(([,color], i) => box(x-.113,1.99-Math.floor(i/3)*.43,z-(i%3-1)*.54,.064,.30,.40,hex(color),3));
   }
-  if (type === "dynamite" && !item.used) {
-    box(x,.47,z,.77,.94,.77,[.325,.226,.122],1);
-    box(x,1.01,z,.56,.14,.42,red);
-    box(x,1.01,z,.13,.15,.44,[.33,.24,.19]);
-    gem(x,1.24+Math.sin(time*3)*.05,z,.12,.14,.12,brass,time,3);
+  if (type === "shop") {
+    const enamel = [.55,.135,.08], screen = [.035,.12,.13];
+    oval(x,.09,z,.59,.105,.87,iron);
+    limb([x,.07,z],[x,1.08,z],.41,enamel,.27);
+    oval(x,1.04,z,.53,.108,1.02,brass);
+    box(x,1.74,z,.47,1.33,1.81,enamel);
+    oval(x,2.38,z,.28,.138,.93,enamel);
+    for (const side of [-1,1]) {
+      const front = d => x+side*d;
+      box(front(.25),1.81,z,.05,.96,1.64,screen,3);
+      box(front(.285),2.16,z-side*.26,.03,.034,.81,[.42,.97,.85],3);
+      for (let i=-1;i<=1;i++) {
+        const col = z+i*.51;
+        oval(front(.29),1.51,col,.055,.052,.13,green,3);
+        if (!i) {
+          oval(front(.29),1.79,col,.05,.075,.19,brass,3);
+          for (let j=-1;j<=1;j++) gem(front(.29),1.87,col+j*.12,.04,.109,.066,brass,0,3);
+        } else if (i===-side) {
+          for (let j=-1;j<=1;j++) oval(front(.29),1.81,col+j*.093,.043,.15,.057,red,3);
+          box(front(.34),1.81,col,.02,.061,.31,brass,3);
+        } else {
+          limb([front(.3),1.68,col-.1],[front(.3),1.98,col+.08],.031,brass);
+          for (const s of [-1,1]) limb([front(.3),1.95,col+.06],[front(.3),1.95-s*.092,col+s*.18],.049,[.8,.93,1],.008);
+        }
+      }
+      box(front(.29),2.23,z+side*.61,.17,.14,.33,iron);
+      for (const j of [-1,1]) oval(front(.38),2.16,z+side*.61+j*.076,.04,.078,.073,brass);
+    }
   }
   if (type === "crystal") {
     for (let i = 0; i < 4; i++) {
@@ -375,21 +434,7 @@ function headHeight(type) {
 
 function characterModel(out, actor, time) {
   const offset = out.length;
-  const {box, gem, face} = mesh(out);
-  // Segment articulé entre deux points, avec une extrémité effilée.
-  function limb(a,b,r,color,end=r*.7) {
-    const [dx,dy,dz] = b.map((n,i) => n-a[i]);
-    const length = Math.hypot(dx,dy,dz);
-    const horizontal = Math.hypot(dx,dz);
-    const u = horizontal ? [dz/horizontal,0,-dx/horizontal] : [1,0,0];
-    const v = [dy*u[2],dz*u[0]-dx*u[2],-dy*u[0]].map(n=>n/length);
-    const ring = [u,v,tone(u,-1),tone(v,-1)];
-    const shift = (p,n,k) => p.map((c,i)=>c+n[i]*k);
-    for (let i=0;i<4;i++) {
-      const n = ring[i], m = ring[(i+1)%4];
-      face([shift(a,n,r),shift(a,m,r),shift(b,m,end),shift(b,n,end)],tone(color,.76+i*.08),n);
-    }
-  }
+  const {box, gem, face, oval, limb} = mesh(out);
   const type = actor.type;
   const pale = type === "angel" || type === "mannequin";
   const simian = ["baby","ape","miner","spider"].includes(type);
@@ -401,24 +446,61 @@ function characterModel(out, actor, time) {
   const headY = headHeight(type);
   const torsoY = type === "ape" ? .79 : type === "spider" ? .91 : 1.13;
   const bob = Math.sin(time * (simian ? 9 : 4) + actor.home.x) * (simian ? .045 : .085);
-  gem(0,torsoY,0,.37,.53,.26,body,.52);
-  box(0,torsoY+.14,0,.42,.49,.35,body);
+  oval(0,torsoY,0,.34,.57,.25,body);
+  oval(0,torsoY+.23,0,.4,.22,.24,body);
   if (type === "spider") {
-    gem(0,.94,-.63,.63,.61,.89,body,.52);
+    oval(0,.94,-.63,.63,.61,.89,body);
     for (let i=0;i<4;i++) gem(0,1.32,-.35-i*.19,.41,.13,.08,rust);
   }
   if (type === "griner") {
-    box(0,1.36,0,.79,.32,.42,body);
-    gem(0,headY+.12,.09,.43,.42,.37,body,.52);
-    box(0,headY+.06,.14,.59,.56,.45,body);
-  } else gem(0,headY, .11,.30,.34,.31,body,.52);
-  box(0,headY,.15,.41,.38,.32,body);
+    oval(0,headY+.095,.07,.399,.43,.34,body);
+    // Éclats du masque autour du point d’impact, avec des arêtes dédoublées.
+    const impact = [-.096,.195,.437];
+    const rim = [[-.31,.10,.316],[-.34,.23,.26],[-.24,.39,.255],[-.08,.49,.20],
+      [.07,.48,.21],[.23,.38,.269],[.34,.21,.267],[.30,.074,.34],[.14,.063,.409],
+      [-.038,.066,.425],[-.19,.065,.396]];
+    const inner = rim.map((v,i)=>v.map((n,j)=>impact[j]+(n-impact[j])*(.23+.14*(i%3))));
+    const point = v => [v[0],headY+v[1],v[2]];
+    const crack = (a,b) => {
+      limb(point(a),point(b),.009,[.04,.063,.08],.004);
+      const glint = v => point([v[0]+.005,v[1]+.005,v[2]+.006]);
+      limb(glint(a),glint(b),.004,[1,1,1],.001);
+    };
+    rim.forEach((v,i)=>{
+      const k=(i+1)%rim.length;
+      const tint = tone([.59,.78,.85],.54+((i*7)%11)*.057);
+      face([impact,inner[i],inner[k]].map(point),tint,[0,.2,1]);
+      face([inner[i],v,rim[k],inner[k]].map(point),tone(tint,i%2 ? 1.15 : .76),[0,.4,1]);
+      crack(impact,inner[i]);
+      crack(inner[i],v);
+      if (i%3) crack(inner[i],inner[k]);
+    });
+  } else oval(0,headY,.072,.297,.346,.277,body);
+  if (actor.hat) {
+    const y = headY+.24;
+    if (actor.hat === "crown") {
+      limb([0,y-.06,.07],[0,y+.04,.07],.29,brass,.3);
+      for (let i=0;i<8;i++) {
+        const a = i*Math.PI/4;
+        gem(.26*Math.cos(a),y+.056,.07+.26*Math.sin(a),.085,.14,.085,brass);
+      }
+    } else if (actor.hat === "helmet") {
+      oval(0,y-.03,.07,.34,.19,.37,brass);
+      oval(0,y,.42,.085,.085,.043,[1,1,.75],3);
+    } else {
+      const velvet = [.34,.21,.42];
+      oval(0,y-.04,.07,.41,.045,.41,velvet);
+      limb([0,y,.07],[0,y+.31,.07],.26,velvet,.29);
+      oval(0,y+.31,.07,.29,.03,.29,velvet);
+      limb([0,y,.07],[0,y+.07,.07],.275,rust,.28);
+    }
+  }
   if (type !== "mannequin" && type !== "griner") {
     for (const side of [-1,1]) {
       const pupil = type === "bot" ? [.67,.84,.9] : type === "baby" ? (side === 1 ? [.85,.61,.8] : [.55,.19,.3]) : dark;
       const eyeZ = type === "baby" ? .374+side*.045 : .34;
       if (type === "baby") box(side*.106,headY+.077,eyeZ-.05,.15,.14,.092,dark);
-      box(side*.106,headY+.077,eyeZ,.102,.085,.056,pupil,type === "bot" ? 3 : 0);
+      oval(side*.106,headY+.077,eyeZ-.018,.061,.055,.039,pupil,type === "bot" ? 3 : 0);
       if (type === "angel") box(side*.112,headY-.018,.319,.026,.13,.018,rust);
       if (simian) gem(side*.265,headY,.075,.11,.14,.09,body);
     }
@@ -465,7 +547,7 @@ function characterModel(out, actor, time) {
       const hand = [side*.49,type === "ape" ? .13 : torsoY-.48,.26+stride];
       limb(shoulder,elbow,.19,body,.126);
       limb(elbow,hand,.14,body,.094);
-      gem(...hand,.14,.14,.15,body);
+      oval(...hand,.123,.155,.132,body);
       if (type === "griner") for (let i=-1;i<=1;i++) {
         limb([hand[0]+i*.055,hand[1],hand[2]],[hand[0]+i*.08,hand[1]-.23,hand[2]+.08],.046,rust,.014);
       }
