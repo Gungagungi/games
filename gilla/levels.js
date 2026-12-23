@@ -33,7 +33,8 @@ const CREATURES = {
 
 const PALETTE = [
   ["Cuivre", "#cd704e"], ["Sauge", "#8ba98b"], ["Ardoise", "#7594be"],
-  ["Ivoire", "#d9cbb3"], ["Prune", "#a778bd"], ["Safran", "#d2a44d"]
+  ["Ivoire", "#d9cbb3"], ["Prune", "#a778bd"], ["Safran", "#d2a44d"],
+  ["Rouge", "#e32d32"]
 ];
 
 function makeLevel(id, versus = false) {
