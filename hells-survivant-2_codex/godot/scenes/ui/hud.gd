@@ -1,6 +1,6 @@
 class_name Hud
 extends Control
-## Vie, or, vague, raccourcis, barre du boss et annonce de vague.
+## Vie, or, vague, ennemis présents, raccourcis, barre du boss et annonce de vague.
 
 var world: World
 
@@ -8,6 +8,7 @@ var _hp_bar: ProgressBar
 var _hp_label: Label
 var _gold: Label
 var _wave: Label
+var _enemies: Label
 var _mode: Label
 var _sound: Label
 var _boss_panel: PanelContainer
@@ -49,6 +50,8 @@ func _ready() -> void:
 	gold_row.add_child(_gold)
 	_wave = UiTheme.label("", 15, UiTheme.PARCH, 3)
 	lbox.add_child(_wave)
+	_enemies = UiTheme.label("", 15, UiTheme.PARCH, 3)
+	lbox.add_child(_enemies)
 	_mode = UiTheme.label("", 13, UiTheme.MUTED, 3)
 	lbox.add_child(_mode)
 
@@ -113,6 +116,7 @@ func _process(_delta: float) -> void:
 	var boss_name := world.wave_boss_name()
 	var tag := " — " + boss_name if boss_name != "" else ""
 	_wave.text = "Vague %d%s" % [Game.wave, tag]
+	_enemies.text = "Ennemis en jeu : %d" % world.enemies.size()
 	_mode.text = "%s — %s" % [Game.diff()["label"], Game.elem()["label"]]
 	_keys_hint.visible = not Game.touch_mode
 	_sound.text = "M : son (coupé)" if Save.muted else "M : son (activé)"
