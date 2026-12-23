@@ -968,7 +968,7 @@ func _on_golden_gem() -> void:
 	_back_to_title()
 	_subtitle.text = "VICTOIRE  ·  Cristal débloqué"
 	_body.text = VICTORY_LINE
-	AudioManager.sfx("victoire",0,0)
+	AudioManager.sfx("victoire_robot", 0, 0)
 	_smoke_success("gemme dorée ramassée — jeu réussi")
 
 func _on_crystal_destroyed() -> void:

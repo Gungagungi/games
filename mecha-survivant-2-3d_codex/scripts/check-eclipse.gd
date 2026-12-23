@@ -208,6 +208,7 @@ func _initialize():
 		var cfg=ConfigFile.new()
 		assert(cfg.load("user://progression.cfg")==OK and cfg.get_value("progression","cristal"))
 		assert(load("res://assets/sfx/victoire.wav").get_length()>3.0)
+		assert(load("res://assets/sfx/victoire_robot.wav").get_length()>3.0)
 		print("OK ",mode," victoire et progression")
 		await process_frame
 	g._victory()

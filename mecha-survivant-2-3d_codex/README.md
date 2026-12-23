@@ -39,7 +39,7 @@ Chaque partie commence avec des bâtiments intacts. Seules la charge du Chevalie
 
 Lorsque le Destructeur perd sa dernière barre, suivez la flèche et la distance jusqu’au rayon doré. La fin se déclenche automatiquement. Le Cristal reste accessible depuis le menu après la victoire.
 
-La réplique de victoire est générée localement avec [Piper et le modèle français Siwis medium](https://huggingface.co/rhasspy/piper-voices/blob/main/fr/fr_FR/siwis/medium/MODEL_CARD), à partir du [corpus SIWIS](https://datashare.is.ed.ac.uk/handle/10283/2353) sous [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Le jeu lit directement le fichier WAV inclus.
+La réplique de victoire est générée localement avec [Piper et le modèle français Siwis medium](https://huggingface.co/rhasspy/piper-voices/blob/main/fr/fr_FR/siwis/medium/MODEL_CARD), à partir du [corpus SIWIS](https://datashare.is.ed.ac.uk/handle/10283/2353) sous [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Pour la fin du Destructeur, un vocodeur donne à cette réplique un timbre masculin robotique (`victoire_robot.wav`). Les succès du mode Robot conservent la voix originale (`victoire.wav`).
 
 Sous Linux, `./scripts/check-eclipse.sh` vérifie les commandes, les collisions, les deux charges, les deux fins et la sauvegarde dans un dossier temporaire.
 
