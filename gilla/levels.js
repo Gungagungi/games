@@ -31,8 +31,8 @@ const PALETTE = [
   ["Ivoire", "#d9cbb3"], ["Prune", "#a778bd"], ["Safran", "#d2a44d"]
 ];
 
-function makeLevel(id, versus = false, role = "explorer") {
-  const size = id === "prison" ? [29, 19] : id === "mine" ? [25, 17] : [25, 21];
+function makeLevel(id, versus = false) {
+  const size = id === "prison" ? [29, 19] : id === "mine" ? [25, 17] : [37, 29];
   const [width, depth] = size;
   const cells = Array.from({length: depth}, (_, row) => Array.from({length: width}, (_, col) =>
     row === 0 || col === 0 || row === depth - 1 || col === width - 1 ? "#" : "."));
@@ -128,9 +128,16 @@ function makeLevel(id, versus = false, role = "explorer") {
   }
 
   if (id === "maze") {
-    level.spawn = {...point(2, 10), yaw: Math.PI / 2};
-    paint(5, 1, 1, 5);
-    paint(5, 8, 1, 5);
+    level.spawn = {...point(1, 10), yaw: Math.PI / 2};
+    paint(5, 1, 1, 3);
+    // Salle de classe, sorties des deux côtés du tableau.
+    paint(6, 8, 1, 5);
+    paint(2, 6, 3, 1);
+    paint(1, 14, 4, 1);
+    level.chairs = new Map();
+    for (let x = 2; x <= 5; x++) {
+      for (const z of [8,9,10,11,12,13]) level.chairs.set(z*width+x, {x:x*TILE,z:z*TILE});
+    }
     paint(5, 15, 1, 5);
     paint(9, 4, 1, 5);
     paint(9, 11, 1, 6);
@@ -146,14 +153,26 @@ function makeLevel(id, versus = false, role = "explorer") {
     paint(10, 6, 3, 1);
     paint(14, 14, 3, 1);
     paint(18, 8, 3, 1);
-    lights([3, 7, 11, 15, 19, 23], [3, 7, 10, 14, 18]);
+    // Aile est et galeries au sud du labyrinthe.
+    for (const [x,z,w,d] of [
+      [25,3,1,7],[25,12,1,6],[22,12,3,1],[29,1,1,6],[29,9,1,7],
+      [29,9,4,1],[33,4,1,5],[33,12,1,8],[28,19,5,1],[29,16,2,1],
+      [1,22,6,1],[9,19,1,6],[10,22,6,1],[4,25,4,1],[13,25,6,1],
+      [17,19,1,4],[20,22,6,1],[22,23,1,3],[26,18,1,5],
+      [26,25,6,1],[30,21,1,3],[33,22,3,1]
+    ]) paint(x,z,w,d);
+    lights([3, 7, 11, 15, 19, 23, 27, 31, 35], [3, 7, 10, 14, 18, 21, 26]);
     if (versus) {
-      if (role === "griner") actor("bot", 3, 8, {color: PALETTE[1][1]});
-      actor("bot", 4, 11, {color: PALETTE[2][1]});
-      actor("bot", 3, 13, {color: PALETTE[5][1]});
-      actor("griner", 11, 10);
+      const names = ["Lina","Noé","Sam","Jade","Milo","Zoé","Axel"];
+      names.forEach((nickname,i) => {
+        const lane = [-2,-1,0,1,2,-1,1][i];
+        const endX = i>=5 ? center(3) : Math.abs(lane)===2 ? 12.4 : center(5);
+        const startX = i>=5 ? 8.4 : Math.abs(lane)===2 ? 10.6 : 13.2;
+        actor("bot", 3, 10, {nickname, color: PALETTE[i%PALETTE.length][1],
+          x:startX, z:center(10+lane), angle:Math.PI/2, startX, endX});
+      });
     } else {
-      object("shop", 4, 10);
+      object("shop", 4, 12);
       object("shop", 11, 8);
       object("shop", 19, 16);
       actor("mannequin", 8, 9);
@@ -171,6 +190,12 @@ function blocked(level, x, z, radius = .28, avoidPits = false) {
   for (const dx of [-radius, radius]) for (const dz of [-radius, radius]) {
     const tile = tileAt(level, x + dx, z + dz);
     if (tile === "#" || (avoidPits && (tile === "!" || tile === "O" || floorAt(level,x+dx,z+dz) > 0))) return true;
+  }
+  if (level.chairs) {
+    // Les chaises sont aux intersections, les chemins passent au centre des cases.
+    const col = Math.round(x/TILE), row = Math.round(z/TILE);
+    if (level.chairs.has(row*level.width+col) &&
+        Math.abs(x-col*TILE) < radius+.32 && Math.abs(z-row*TILE) < radius+.34) return true;
   }
   return level.objects.some(item => {
     if (item.open || (item.type !== "glass" && item.type !== "door")) return false;

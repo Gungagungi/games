@@ -335,6 +335,36 @@ function mapGeometry(level) {
         tone(wall, .68 * variation), [0,-1,0], 1);
     }
   }
+  if (maze) {
+    for (const {x,z} of level.chairs.values()) {
+      const wood = [.68,.32,.115];
+      box(x,.52,z,.58,.09,.65,wood);
+      box(x-.27,.98,z,.08,.36,.66,wood);
+      for (const side of [-1,1]) {
+        box(x-.25,.53,z+side*.26,.045,1.06,.045,iron);
+        box(x+.23,.26,z+side*.26,.045,.52,.045,iron);
+        box(x,.43,z+side*.26,.53,.055,.05,iron);
+        box(x-.315,.96,z+side*.26,.016,.034,.034,brass);
+      }
+    }
+    const x = 6*TILE, z = center(10);
+    box(x-.08,1.77,z,.16,2.1,6.6,brass);
+    box(x-.18,1.77,z,.06,1.93,6.42,[.037,.18,.13]);
+    box(x-.25,.75,z,.39,.07,6.6,iron);
+    const chalk = [.98,.94,.79];
+    box(x-.36,.82,z-2,.11,.08,.29,[.32,.19,.12]);
+    box(x-.36,.81,z-1.6,.04,.04,.15,chalk);
+    // Décompte à la craie, par groupes de cinq.
+    const {limb} = mesh(out);
+    for (let group=0;group<4;group++) {
+      const start = z+2.65-group*1.48;
+      for (let i=0;i<4;i++) {
+        const a = start-i*.26;
+        limb([x-.23,1.34,a],[x-.23,2.19+.08*Math.sin(i+group),a-.08],.024,chalk,.018);
+      }
+      limb([x-.24,1.43,start+.13],[x-.24,2.09,start-1],.022,chalk,.022);
+    }
+  }
   for (const {x,z} of level.lights) {
     const warm = maze ? [1,.93,.58] : mine ? [.45,.78,.85] : [1,.79,.55];
     const height = maze ? level.height : mine && x > center(10) ? 8.3 : 5.1;
@@ -472,10 +502,12 @@ function characterModel(out, actor, time) {
   const dark = [.037,.021,.022];
   const ivory = [.78,.71,.58];
   const rust = [.36,.043,.039];
-  const body = type === "bot" ? hex(actor.color) : pale ? [.76,.74,.71] :
+  const phase = actor.phase ?? 0;
+  const body = type === "griner" && actor.attack === "scream" && actor.color
+    ? hex(actor.color).map(c=>c+(.48-c)*phase)
+    : type === "bot" ? hex(actor.color) : pale ? [.76,.74,.71] :
     type === "baby" ? [.42,.21,.56] : simian ? [.29,.22,.21] : [.47,.48,.48];
   const headY = headHeight(type);
-  const phase = actor.phase ?? 0;
   const reach = actor.attack ? Math.min(1,phase/.34) : 0;
   const open = actor.attack === "scream" ? Math.min(1,Math.max(0,(phase-.28)*9)) :
     actor.attack === "bite" ? Math.max(0,Math.min(1,(phase-.23)*5,(.77-phase)*14)) : 0;
@@ -574,13 +606,13 @@ function characterModel(out, actor, time) {
   }
   for (const side of [-1,1]) {
     const stride = Math.sin(time*8 + side*1.6 + actor.home.z) * .17;
-    if (type === "mannequin") {
+    if (type === "mannequin" || type === "bot" || type === "griner") {
       const knee = [side*.18,.46,.05+stride*.6];
       limb([side*.15,.83,0],knee,.154,body,.102);
       oval(...knee,.106,.106,.106,body);
       limb(knee,[side*.19,.095,stride],.116,body,.073);
       oval(side*.19,.084,stride+.063,.098,.087,.17,body);
-      continue;
+      if (type === "mannequin") continue;
     }
     const shoulder = [side*.29,torsoY+.21,0];
     const elbow = [side*.51,torsoY-.06,stride];

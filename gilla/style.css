@@ -64,6 +64,16 @@ h1 span { color: var(--red); }
 .mission h2 { margin: 0; font-size: clamp(14px, 2.4vw, 21px); }
 .tools { top: 21px; right: 24px; display: flex; align-items: center; gap: 12px; font: 700 12px var(--mono); }
 #pause { border: 1px solid var(--line); width: 37px; height: 37px; background: #110e0eda; pointer-events: auto; }
+#names span, #countdown:not(:empty) {
+  position: absolute; transform: translate(-50%,-100%); background: #100e0cd9;
+  border-bottom: 2px solid var(--tint,var(--red)); padding: 4px 7px;
+  font: bold 11px var(--mono); white-space: nowrap;
+}
+#names .griner { color: #ff977e; }
+#countdown:not(:empty) {
+  left: 50%; top: max(86px, 22%); transform: translate(-50%,-50%);
+  font-size: clamp(24px,5vh,46px); min-width: 1.8em; text-align: center;
+}
 #reticle { position: absolute; width: 5px; height: 5px; border-radius: 50%; left: 50%; top: 50%; transform: translate(-50%, -50%); background: #ffeadb; box-shadow: 0 0 4px #000; }
 #prompt, #notice { position: absolute; left: 50%; transform: translateX(-50%); width: max-content; max-width: 86%; text-align: center; }
 #prompt { top: calc(50% + 28px); }

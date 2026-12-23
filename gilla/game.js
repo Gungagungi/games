@@ -168,8 +168,8 @@ function controls() {
     <dt>Souris</dt><dd>Regarder (cliquer dans le jeu ou glisser)</dd>
     <dt><kbd>⇧</kbd> <kbd>Espace</kbd></dt><dd>Courir et sauter</dd>
     <dt><kbd>E</kbd></dt><dd>Interagir</dd>
-    <dt><kbd>X</kbd> ou clic gauche</dt><dd>Dévorer un bot à portée en Griner</dd>
-    <dt><kbd>F</kbd></dt><dd>Lancer la dynamite ou hurler pour figer les bots</dd>
+    <dt><kbd>X</kbd> ou clic gauche</dt><dd>Dévorer un PNJ à portée en Griner</dd>
+    <dt><kbd>F</kbd></dt><dd>Lancer la dynamite ou hurler pour figer les PNJ</dd>
     <dt><kbd>Échap</kbd></dt><dd>Mettre en pause</dd></dl>
     <p>Sur écran tactile, utilisez le joystick à gauche et faites glisser la vue à droite.</p>`,
     [["Fermer"]]);
@@ -194,17 +194,20 @@ function toMenu() {
 
 function spawn() {
   player = {...level.spawn, pitch: 0, height: floorAt(level,level.spawn.x,level.spawn.z), velocity: 0, stamina: 1, step: 0, swing: 0, safeUntil: time + 2.2};
-  if (round.role === "griner") {
-    const griner = level.actors.find(actor => actor.type === "griner");
-    player.x = griner.x;
-    player.z = griner.z;
-    player.yaw = -Math.PI / 2;
-    griner.active = false;
-  }
 }
 
 function enterLevel(id) {
-  level = makeLevel(id, round.mode === "versus", round.role);
+  level = makeLevel(id, round.mode === "versus");
+  $("#names").replaceChildren();
+  if (round.mode === "versus") {
+    round.total = level.actors.length;
+    for (const actor of level.actors) {
+      actor.label = document.createElement("span");
+      actor.label.textContent = "PNJ · " + actor.nickname;
+      actor.label.style.setProperty("--tint", actor.color);
+      $("#names").append(actor.label);
+    }
+  }
   renderer.load(level);
   player = null;
   charges = [];
@@ -251,7 +254,11 @@ function updateDescent(now) {
   tell(text, 5);
 }
 
-function start(mode, role = "explorer") {
+const DRAW_TIME = 10;
+const TRANSFORMATION = 1.6;
+const SURVIVAL = 180;
+
+function start(mode) {
   enableAudio();
   if (!renderer) {
     showPanel("WebGL est indisponible", "Gilla", "<p>Le rendu 3D nécessite WebGL dans le navigateur.</p>", [["Retour"]]);
@@ -259,26 +266,13 @@ function start(mode, role = "explorer") {
   }
   time = 0;
   $("#swatch").replaceChildren();
-  round = {mode, role, tokens: 10, owned: new Set(), dynamite: 0, left: 80, caught: 0, screamAt: 0, crossedWater: false};
+  round = {mode, role:mode === "versus" ? "waiting" : "explorer", tokens: 10, owned: new Set(), dynamite: 0, left: SURVIVAL, caught: 0, screamAt: 0, crossedWater: false};
   enterLevel(mode === "normal" ? "prison" : "maze");
-  tell(mode === "normal" ? "E au tableau pour la couleur, au stand pour la dynamite et les accessoires." :
-    role === "griner" ? `F pour hurler et les figer. ${touchQuery.matches ? "E" : "X ou clic gauche"} pour les dévorer.` : "Tenez 80 secondes face au Griner.", 6);
+  if (mode === "normal") tell("E au tableau pour la couleur, au stand pour la dynamite et les accessoires.",6);
   lockPointer();
 }
 
-document.querySelectorAll("[data-mode]").forEach(button => button.addEventListener("click", () => {
-  if (button.dataset.mode === "normal") {
-    start("normal");
-  } else {
-    showPanel("Jeu désigné", "Les Backrooms",
-      "<p>Quatre participants entrent dans le labyrinthe. L’un devient le Griner. Les survivants ont 80 secondes pour lui échapper.</p>", [
-        ["Tirer au sort", () => start("versus", Math.random() < .25 ? "griner" : "explorer")],
-        ["Jouer survivant", () => start("versus")],
-        ["Jouer le Griner", () => start("versus", "griner")],
-        ["Retour"]
-      ]);
-  }
-}));
+document.querySelectorAll("[data-mode]").forEach(button => button.addEventListener("click", () => start(button.dataset.mode)));
 
 function pause() {
   if (state !== "playing") return;
@@ -488,6 +482,7 @@ const interactText = {
 };
 
 function nearby() {
+  if (time < round.chaseAt) return;
   if (round.role === "griner") {
     return level.actors.filter(actor => actor.active && actor.type === "bot" && distance(player, actor) < 1.85 && facing(actor) && clearLine(player,actor))
       .sort((a,b) => distance(player,a) - distance(player,b))[0];
@@ -535,11 +530,11 @@ function interact(item) {
   }
 }
 
-function clearLine(from, to) {
+function clearLine(from, to, radius = .12) {
   const steps = Math.ceil(distance(from,to) / .4);
   for (let i=1; i<steps; i++) {
     const t = i / steps;
-    if (blocked(level, from.x+(to.x-from.x)*t, from.z+(to.z-from.z)*t, .12, true)) return false;
+    if (blocked(level, from.x+(to.x-from.x)*t, from.z+(to.z-from.z)*t, radius, true)) return false;
   }
   return true;
 }
@@ -561,6 +556,7 @@ function breakGlass(item) {
 }
 
 function action() {
+  if (time < round.chaseAt) return;
   if (round.role === "griner") {
     if (time < round.screamAt) return;
     round.screamAt = time + 7;
@@ -700,31 +696,37 @@ function patrol(actor) {
   return actor.home;
 }
 
-function flee(actor, hunter) {
-  let best;
-  let highest = -Infinity;
-  for (let i=0; i<10; i++) {
-    const angle = Math.atan2(actor.z-hunter.z,actor.x-hunter.x) + (i-4.5)*.49;
-    const node = {x: actor.x+Math.cos(angle)*6,z: actor.z+Math.sin(angle)*6};
+// Garder une destination lointaine tant que la menace ne coupe pas la route.
+function escapeRoute(actor, hunter) {
+  let best, highest = -Infinity;
+  for (let i=0; i<32; i++) {
+    const node = point(1+Math.floor(Math.random()*(level.width-2)), 1+Math.floor(Math.random()*(level.depth-2)));
     if (blocked(level,node.x,node.z,.4,true)) continue;
-    const path = pathTo(level,actor,node);
-    if (path === null) continue;
-    const score = distance(node,hunter) - path.length*.72 + Math.random()*1.7;
+    const gap = distance(node,actor);
+    if (gap < 18) continue;
+    const score = distance(node,hunter) - gap*.78 + Math.random()*14 -
+      (actor.lastStop && distance(actor.lastStop,node)<24 ? 30 : 0);
     if (score > highest) {
-      best = node;
       highest = score;
+      best = node;
     }
   }
-  return best ?? patrol(actor);
+  actor.lastStop = {x:actor.x,z:actor.z};
+  actor.target = best ?? patrol(actor);
+  actor.fleeAt = time + 2;
 }
 
 function moveActor(actor, target, speed, dt) {
-  if (time >= (actor.planAt || 0)) {
+  if (time >= (actor.planAt || 0) || actor.destination !== target) {
+    actor.destination = target;
     actor.path = pathTo(level, actor, target);
-    actor.planAt = time + .43 + Math.random()*.24;
+    actor.planAt = actor.type === "bot" ? Infinity : time + .43 + Math.random()*.24;
   }
   while (actor.path?.length && distance(actor,actor.path[0]) < .32) actor.path.shift();
-  const next = clearLine(actor,target) ? target : actor.path?.[0];
+  // Ne pas reprendre un ancien chemin après avoir pris un raccourci.
+  if (actor.type === "bot" && actor.path?.length > 1 && clearLine(actor,actor.path[1],.38)) actor.path.shift();
+  const next = actor.type === "bot" ? actor.path?.[0] ?? target :
+    clearLine(actor,target,.32) ? target : actor.path?.[0];
   if (!next) return;
   const gap = distance(actor,next);
   if (gap < .08) return;
@@ -741,40 +743,90 @@ function capture(actor) {
   addParticles(actor.x,1.3,actor.z,24,[.56,.025,.02]);
   if (round.role === "griner") round.biteUntil = time + .46;
   effect("scream");
-  if (round.caught === 3) finish(round.role === "griner", "Le Griner a dévoré les trois survivants.");
-  else tell(`Survivants dévorés · ${round.caught} / 3`);
+  if (round.caught === round.total) finish(true, "Vous avez dévoré tous les survivants.");
+  else tell(`Survivants dévorés · ${round.caught} / ${round.total}`);
+}
+
+function chooseMonster() {
+  const chosen = [...level.actors,player][Math.floor(Math.random()*(round.total+1))];
+  round.chaseAt = time + TRANSFORMATION;
+  round.role = chosen !== player ? "explorer" : "griner";
+  round.hunter = chosen;
+  effect("scream");
+  if (chosen !== player) {
+    Object.assign(chosen, CREATURES.griner, {type:"griner", scale:CREATURES.bot.scale});
+    chosen.label.className = "griner";
+    chosen.label.style.removeProperty("--tint");
+    chosen.label.textContent = chosen.nickname + " · GRINER";
+    tell(chosen.nickname + " se transforme en Griner ! Survivez 3 minutes.",5);
+  } else {
+    tell("Vous êtes le Griner ! F pour hurler · " + (touchQuery.matches ? "E" : "X ou clic gauche") + " pour dévorer.",6);
+  }
+}
+
+function prepareChase() {
+  if (round.role === "waiting") {
+    for (const actor of level.actors) {
+      actor.x = actor.startX + (actor.endX-actor.startX)*Math.min(1,time/8);
+      if (time >= 8) actor.angle = Math.atan2(player.x-actor.x,player.z-actor.z);
+    }
+    if (time < DRAW_TIME) return false;
+    chooseMonster();
+  }
+  const hunter = round.hunter;
+  const progress = clamp(1-(round.chaseAt-time)/TRANSFORMATION,0,1);
+  if (hunter !== player) {
+    hunter.scale = CREATURES.bot.scale + (CREATURES.griner.scale-CREATURES.bot.scale)*progress;
+    hunter.angle = Math.atan2(player.x-hunter.x,player.z-hunter.z);
+    hunter.phase = progress;
+    hunter.attack = progress<1 ? "scream" : null;
+    if (progress<1 && !reducedMotion.matches) addParticles(hunter.x,progress*2,hunter.z,2,[.87,.08,.03]);
+  }
+  return progress === 1;
 }
 
 function updateActors(dt) {
   if (round.mode === "versus") {
-    round.left -= dt;
+    if (!round.chasing) {
+      round.chasing = prepareChase();
+      if (!round.chasing) return;
+    }
+    round.left = SURVIVAL - (time-round.chaseAt);
     if (round.left <= 0) {
       finish(round.role !== "griner", round.role === "griner" ? "Le temps est écoulé. Des survivants se sont échappés." : "Vous avez tenu jusqu’à la fin du temps.");
       return;
     }
   }
-  const griner = round.mode === "versus" && level.actors.find(actor => actor.type === "griner");
+
   for (const actor of level.actors) {
     if (!actor.active || actor.stunnedUntil > time) continue;
     if (actor.type === "bot") {
-      const hunter = round.role === "griner" ? player : griner;
-      if (hunter.active === false || distance(actor,hunter) > 22) {
-        if (!actor.target || distance(actor,actor.target)<.8) actor.target = patrol(actor);
-      } else if (time >= (actor.fleeAt || 0)) {
-        actor.target = flee(actor,hunter);
-        actor.fleeAt = time + 1.0;
-        actor.planAt = 0;
+      const hunter = round.hunter;
+      const next = actor.path?.[0] ?? actor.target;
+      if (!actor.checkAt || time >= actor.checkAt) {
+        if (actor.checkpoint && distance(actor,actor.checkpoint)<1) actor.target = null;
+        actor.checkpoint = {x:actor.x,z:actor.z};
+        actor.checkAt = time+3;
       }
-      moveActor(actor,actor.target ?? actor.home,actor.speed,dt);
+      if (!actor.target || distance(actor,actor.target)<.8 ||
+          (time >= actor.fleeAt && distance(actor,hunter)<14 && distance(next,hunter)<distance(actor,hunter))) {
+        escapeRoute(actor,hunter);
+      }
+      moveActor(actor,actor.target,actor.speed,dt);
       continue;
     }
     const gap = distance(actor,player);
     if (actor.type === "angel" && gap < 18 && facing(actor) && clearLine(player,actor)) continue;
-    let target = gap < (round.mode === "versus" ? 36 : 20) ? player : null;
+    let target = gap < 20 ? player : null;
     if (round.mode === "versus") {
-      for (const bot of level.actors.filter(bot => bot.type === "bot" && bot.active)) {
-        if (!target || distance(actor,bot)+1.5 < distance(actor,target)) target = bot;
+      // Poursuivre la même cible sauf si une autre est nettement plus accessible.
+      target = actor.prey?.active ? actor.prey : player;
+      for (const survivor of [player,...level.actors]) {
+        if (survivor !== player && (survivor.type !== "bot" || !survivor.active)) continue;
+        if (distance(actor,survivor)+2 < distance(actor,target) ||
+            (distance(actor,survivor)<1.2 && clearLine(actor,survivor))) target = survivor;
       }
+      actor.prey = target;
     }
     if (!target) {
       if (!actor.target || distance(actor,actor.target)<.65) actor.target = patrol(actor);
@@ -851,7 +903,7 @@ function updateDeath(now) {
 function finish(won, text) {
   viewState("ending");
   showPanel(won ? "Partie gagnée" : "Partie terminée", level.name, `<p>${text}</p>`, [
-    ["Rejouer", () => start(round.mode,round.role)],
+    ["Rejouer", () => start(round.mode)],
     ["Menu principal", toMenu]
   ]);
 }
@@ -862,9 +914,10 @@ function setText(selector, value) {
 }
 
 function objective() {
+  if (round.role === "waiting") return "Qui deviendra le Griner ?";
   if (round.mode === "versus") return round.role === "griner"
-    ? `Dévorez les survivants · ${round.caught} / 3`
-    : `Échappez au Griner · Alliés · ${2-round.caught} / 2`;
+    ? `Dévorez les survivants · ${round.caught} / ${round.total}`
+    : `Échappez au Griner · Alliés · ${round.total-1-round.caught} / ${round.total-1}`;
   if (level.id === "prison") {
     const glass = itemCount("glass"), doors = itemCount("door");
     if (glass < 2) return `Brisez les vitres en courant · ${glass} / 2`;
@@ -878,10 +931,11 @@ function objective() {
 }
 
 function updateHud(target) {
-  setText("#sector", round.mode === "versus" ? `Jeu désigné · ${level.name}` : `${level.number} / 03 · ${level.name}`);
+  setText("#sector", round.mode === "versus" ? `Mode décisif · ${level.name}` : `${level.number} / 03 · ${level.name}`);
   setText("#objective", objective());
   const seconds = Math.max(0,Math.ceil(round.left));
   const timer = `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,"0")}`;
+  setText("#countdown", round.role === "waiting" ? String(Math.ceil(DRAW_TIME-time)) : time < round.chaseAt ? "0" : "");
   setText("#stock", round.mode === "versus" ? timer : `Dynamite × ${round.dynamite}`);
   setText("#notice", time < messageUntil ? message : "");
   const key = target?.type === "bot" && !touchQuery.matches ? "X" : "E";
@@ -896,6 +950,31 @@ function updateHud(target) {
   const hint = monster ? "<kbd>F</kbd> Crier" : "<kbd>F</kbd> Dynamite";
   if ($("#action-hint").innerHTML !== hint) $("#action-hint").innerHTML = hint;
   $("#action-hint").hidden = !monster && round.mode === "versus";
+}
+
+// À hauteur des yeux, seuls les murs du labyrinthe masquent les noms.
+function visibleInMaze(camera,actor) {
+  const steps = Math.ceil(distance(camera,actor)/.3);
+  for (let i=1;i<steps;i++) {
+    const t = i/steps;
+    if (tileAt(level,camera.x+(actor.x-camera.x)*t,camera.z+(actor.z-camera.z)*t)==="#") return false;
+  }
+  return true;
+}
+
+function positionLabel(actor,camera) {
+  const label = actor.label;
+  const dx = actor.x-camera.x, dz = actor.z-camera.z;
+  const dy = 2.4*actor.scale-camera.y;
+  const forward = dx*Math.sin(camera.yaw)+dz*Math.cos(camera.yaw);
+  const depth = forward*Math.cos(camera.pitch)+dy*Math.sin(camera.pitch);
+  label.hidden = !actor.active || depth<.6 || distance(actor,camera)>26 || !visibleInMaze(camera,actor);
+  if (label.hidden) return;
+  const focal = Math.max(1.3*canvas.clientHeight,.92*canvas.clientHeight**2/canvas.clientWidth)/2;
+  const right = dx*Math.cos(camera.yaw)-dz*Math.sin(camera.yaw);
+  const up = dy*Math.cos(camera.pitch)-forward*Math.sin(camera.pitch);
+  label.style.left = canvas.clientWidth/2+right*focal/depth+"px";
+  label.style.top = canvas.clientHeight/2-up*focal/depth+"px";
 }
 
 function draw() {
@@ -925,6 +1004,7 @@ function draw() {
     if (distance(camera,item) < mapDistance) objectModel(vertices,glass,item,time);
   }
   for (const actor of level.actors) {
+    if (actor.label) positionLabel(actor,camera);
     if (actor.active && distance(camera,actor) < mapDistance) {
       if (death?.actor === actor && deathFrame !== undefined) {
         characterModel(attacker,{...actor,angle:camera.yaw+Math.PI,attack:death.attack,phase:deathFrame},time+deathFrame);
@@ -1003,7 +1083,8 @@ function draw() {
 let titleFrame = -Infinity;
 let previous = performance.now();
 function loop(now) {
-  const dt = clamp((now - previous) / 1000,0,.045);
+  const elapsed = clamp((now - previous) / 1000,0,.25);
+  const dt = Math.min(elapsed,.045);
   previous = now;
   if (state === "menu" && renderer && now-titleFrame > 65) {
     if (titleFrame === -Infinity) renderer.load({id:"title",depth:0,lights:[],fog:[.04,.02,.02],range:14});
@@ -1011,7 +1092,7 @@ function loop(now) {
     drawTitle(renderer,canvas,reducedMotion.matches ? 0 : now/1000);
   }
   if (state === "playing") {
-    time += dt;
+    time += round.mode === "versus" ? elapsed : dt;
     walk(dt);
     if (state === "playing") {
       const target = nearby();
