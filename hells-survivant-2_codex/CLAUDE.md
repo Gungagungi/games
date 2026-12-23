@@ -426,7 +426,8 @@ d'élément, le Nécromancien Putréfié et la Créature cauchemardesque
   boss du Chaos et or de la partie au début de la vague. L’or du portefeuille
   et la forge restent acquis indépendamment.
 - L’arène mesure 1080 × 720 et reste entièrement visible dans les 900 × 600
-  de l’interface. Marcher sur la lave inflige 4 dégâts puis 2 toutes les
+  de l’interface. La lave occupe 68 cases sur 204 (`World.LAVA_MAP`). Les cases
+  sèches communiquent entre elles et les fioles y apparaissent. Marcher sur la lave inflige 4 dégâts puis 2 toutes les
   20 frames avant protection. La brûlure dure encore environ 2 s après la
   sortie. La lave est inoffensive dans le Conclave et pendant la finale de l’Œil.
 - **Sélecteur de vague de départ** au menu (boutons −5/−1/+1/+5, touches A/E),

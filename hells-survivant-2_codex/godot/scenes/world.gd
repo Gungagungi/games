@@ -8,7 +8,21 @@ const TICK := 1.0 / 60.0
 const MAX_TICKS_PER_FRAME := 16
 ## Tuiles de 32 px dessinées en 64 : même texel que les créatures.
 const TILE := 64
-const LAVA_POOLS := 4
+## 68 cases sur 204. Chaque + marque une case de lave éclairée.
+const LAVA_MAP := [
+	"..###.....##...##",
+	"..#+#....#+#....+",
+	"...##.....#..##..",
+	"#.....#......#+#.",
+	"#+...+........##.",
+	"###.........#....",
+	".#.........#+#..#",
+	"....##......##..+",
+	"#..#+#..##.....##",
+	"+...#...#+#..#...",
+	"..+......#..#+#..",
+	".###....#....##..",
+]
 ## Conclave des boss : boss figés pendant l'annonce, écart minimal entre deux
 ## sprites de boss.
 const RUSH_INTRO := 120
@@ -129,23 +143,19 @@ func _build_ground() -> void:
 	_tiles.resize(_cols * _rows)
 	for i in _tiles.size():
 		_tiles[i] = rng.randi_range(0, 2) if rng.randf() < 0.8 else rng.randi_range(3, 6)
-	var center := Data.ARENA / 2.0
-	var placed := 0
-	while placed < LAVA_POOLS:
-		var c := Vector2i(rng.randi_range(1, _cols - 3), rng.randi_range(1, _rows - 3))
-		var pos := Vector2(c) * TILE + Vector2(TILE, TILE)
-		if pos.distance_to(center) < 220.0:
-			continue
-		# Petites flaques : en tuiles de 64 px, un bloc 3×3 écrasait l'arène.
-		_lava_cells[c] = rng.randi_range(0, 3)
-		for n in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
-			if rng.randf() < 0.35:
-				_lava_cells[c + n] = rng.randi_range(0, 3)
-		var l := Fx.light(Color(1.0, 0.45, 0.1), 2.6, 0.9)
-		l.position = pos - Vector2(TILE, TILE) / 2.0
-		add_child(l)
-		_lava_lights.append(l)
-		placed += 1
+	assert(LAVA_MAP.size() == _rows)
+	for y in _rows:
+		var row: String = LAVA_MAP[y]
+		assert(row.length() == _cols)
+		for x in _cols:
+			if row[x] == ".":
+				continue
+			_lava_cells[Vector2i(x, y)] = rng.randi_range(0, 3)
+			if row[x] == "+":
+				var light := Fx.light(Color(1.0, 0.45, 0.1), 2.6, 0.9)
+				light.position = (Vector2(x, y) + Vector2.ONE * 0.5) * TILE
+				add_child(light)
+				_lava_lights.append(light)
 
 func _draw() -> void:
 	for y in _rows:
@@ -583,16 +593,19 @@ func _next_boss_element() -> String:
 func _drop_potion() -> void:
 	if potion != null:
 		return
-	var margin := 90.0
-	var pos := Vector2.ZERO
-	# Ni sur le héros, ni dans un coin : quelques essais suffisent à trouver
-	# un emplacement atteignable sans traverser toute l'arène.
-	for _i in 12:
-		pos = Vector2(randf_range(margin, Data.ARENA.x - margin), randf_range(margin, Data.ARENA.y - margin))
-		if not _lava_cells.has(Vector2i(pos / TILE)) and pos.distance_to(player.position) > 140.0:
-			break
+	# Une case sèche, même lorsque le héros longe une flaque.
+	var choices: Array[Vector2] = []
+	var interior := Rect2(Vector2.ZERO, Data.ARENA).grow(-90)
+	for y in range(1, _rows - 1):
+		for x in range(1, _cols - 1):
+			var pos := (Vector2(x, y) + Vector2.ONE * 0.5) * TILE
+			if interior.has_point(pos) and not _lava_cells.has(Vector2i(x, y)) \
+					and pos.distance_to(player.position) > 140.0:
+				choices.append(pos)
+	if choices.is_empty():
+		return
 	potion = Pickup.new()
-	potion.position = pos
+	potion.position = choices.pick_random()
 	entities.add_child(potion)
 
 ## Le soin ne se déclenche qu'à PV entamés : à pleine vie, la fiole reste au sol
