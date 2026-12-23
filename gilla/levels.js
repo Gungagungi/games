@@ -1,9 +1,18 @@
 "use strict";
 
 const TILE = 3;
+const HITS_TO_KILL = 3;
 const DECK = 2.2;
 const STAIR_STEPS = 10;
+const WATER_SURFACE = -.24;
+const WATER_FLOOR = -6.2;
+const TUNNEL_ROOF = -1.65;
+const isTunnel = (level,x,z,radius = .28) => [-radius,radius].some(dx =>
+  [-radius,radius].some(dz => tileAt(level,x+dx,z+dz) === "u"));
+const isWater = tile => tile === "~" || tile === "u";
+const waterAt = (level,x,z) => isWater(tileAt(level,x,z));
 function floorAt(level, x, z) {
+  if (level.id === "mine") return waterAt(level,x,z) ? WATER_FLOOR : 0;
   if (level.id !== "prison") return 0;
   const tile = tileAt(level,x,z);
   if (x < 10*TILE || tile === "=") return DECK;
@@ -16,7 +25,7 @@ const point = (column, row) => ({x: center(column), z: center(row)});
 
 const LEVELS = {
   prison: {name: "Les salles de béton", number: "01", height: 8.2, fog: [.12, .095, .08], range: 52},
-  mine: {name: "La mine", number: "02", height: 10.7, fog: [.055, .092, .105], range: 48},
+  mine: {name: "La mine", number: "02", height: 19, fog: [.055, .092, .105], range: 80},
   maze: {name: "Les Backrooms", number: "03", height: 5.4, fog: [.41, .40, .34], range: 63}
 };
 
@@ -27,7 +36,7 @@ const CREATURES = {
   ape: {name: "Le singe à quatre pattes", speed: 3.85, scale: 1.51},
   miner: {name: "Le singe de la mine", speed: 4.2, scale: 1.29},
   mannequin: {name: "Le mannequin blanc", speed: 3.5, scale: 1.34},
-  spider: {name: "Le singe-araignée", speed: 4.7, scale: 1.18},
+  spider: {name: "Le singe-araignée", speed: 4.7, scale: 1.63},
   bot: {name: "Survivant", speed: 3.8, scale: .78}
 };
 
@@ -38,11 +47,11 @@ const PALETTE = [
 ];
 
 function makeLevel(id, versus = false) {
-  const size = id === "prison" ? [29, 19] : id === "mine" ? [25, 17] : [57, 49];
+  const size = id === "prison" ? [29, 19] : id === "mine" ? [53, 25] : [57, 49];
   const [width, depth] = size;
   const cells = Array.from({length: depth}, (_, row) => Array.from({length: width}, (_, col) =>
     row === 0 || col === 0 || row === depth - 1 || col === width - 1 ? "#" : "."));
-  const level = {...LEVELS[id], id, width, depth, cells, objects: [], actors: [], lights: []};
+  const level = {...LEVELS[id], id, versus, width, depth, cells, objects: [], actors: [], lights: []};
   const paint = (x, z, width, depth, tile = "#") => {
     for (let row = z; row < z + depth; row++) {
       for (let col = x; col < x + width; col++) cells[row][col] = tile;
@@ -55,8 +64,17 @@ function makeLevel(id, versus = false) {
     return item;
   };
   const actor = (type, col, row, detail = {}) => {
-    level.actors.push({type, active: true, angle: -Math.PI / 2, home: point(col, row),
+    level.actors.push({type, active: true, health: HITS_TO_KILL, angle: -Math.PI / 2, home: point(col, row),
       ...point(col, row), ...CREATURES[type], ...detail});
+  };
+  const survivors = positions => {
+    const names = ["Lina","Noé","Sam","Jade","Milo","Zoé","Axel"];
+    positions.forEach(({startX,endX,z},i) => {
+      actor("bot",Math.floor(endX/TILE),Math.floor(z/TILE),{
+        nickname:names[i], color:PALETTE[i][1], x:startX, z, y:floorAt(level,startX,z),
+        angle:Math.PI/2, startX, endX
+      });
+    });
   };
   const lights = (columns, rows) => {
     for (const row of rows) for (const col of columns) {
@@ -98,60 +116,93 @@ function makeLevel(id, versus = false) {
     }
     paint(23,6,1,7);
     paint(23,8,1,2,".");
-    object("palette", 4, 9, {z: center(9) + 2.05});
-    object("shop", 7, 9);
-    object("shop", 13, 11);
-    object("shop", 12, 3);
-    object("shop", 12, 15);
-    object("shop", 21, 14);
+    if (!versus) {
+      object("palette", 4, 9, {z: center(9) + 2.05});
+      object("shop", 7, 9);
+      object("shop", 13, 11);
+      object("shop", 12, 3);
+      object("shop", 12, 15);
+      object("shop", 21, 14);
+    }
     object("lift", 27, 9, {x: center(27) + .98});
-    actor("griner", 17, 7);
-    actor("baby", 16, 15);
-    actor("angel", 17, 3);
-    actor("ape", 21, 11);
+    if (versus) {
+      for (const item of level.objects) {
+        if (item.type === "glass" || item.type === "button") item.open = true;
+        if (item.type === "door") Object.assign(item,{open:true,lift:3.46});
+      }
+      survivors([[4,8],[4,10],[5,9],[5,7],[5,11],[6,8],[6,10]].map(([col,row]) =>
+        ({startX:center(col)-1.1,endX:center(col),z:center(row)})));
+    } else {
+      actor("griner", 17, 7);
+      actor("baby", 16, 15);
+      actor("angel", 17, 3);
+      actor("ape", 21, 11);
+    }
     lights([3, 7, 12, 16, 21, 26], [3, 9, 15]);
   }
 
   if (id === "mine") {
-    level.spawn = {...point(2, 8), yaw: Math.PI / 2};
-    paint(4, 1, 6, 15);
-    paint(4, 6, 6, 5, "~");
-    paint(10, 4, 2, 1);
-    paint(12, 12, 4, 1);
-    paint(18, 3, 3, 1);
-    paint(19, 13, 4, 1);
-    paint(16, 6, 2, 2, "!");
-    paint(20, 7, 2, 3, "!");
-    object("shop", 3, 8);
-    object("shop", 14, 11);
-    paint(23, 8, 1, 1, "O");
-    object("hole", 23, 8);
-    for (const [col, row, scale] of [[12, 5, 1.1], [13, 13, 1.3], [16, 3, 1.1], [16, 9, 1.2],
-      [20, 11, 1.5], [21, 5, 1.4], [22, 7, .8], [22, 14, 1.2], [15, 15, 1.6]]) {
-      object("crystal", col, row, {scale});
+    level.spawn = {...point(3, 12), yaw: Math.PI / 2};
+    paint(1,1,width-2,depth-2);
+    paint(2,5,8,15,".");
+    paint(3,3,5,19,".");
+    paint(9,8,3,9,"~");
+    paint(12,9,5,2,"u");
+    paint(12,14,5,2,"u");
+    paint(17,8,2,9,"~");
+    paint(19,5,7,15,".");
+    paint(26,7,2,11,"~");
+    paint(28,8,6,2,"u");
+    paint(28,15,6,2,"u");
+    paint(34,7,2,11,"~");
+    paint(36,3,14,19,".");
+    paint(39,1,9,23,".");
+    paint(50,9,2,7,".");
+    level.waterSurface = cells.flatMap((row,z) => row.flatMap((tile,x) => tile === "~" ? [point(x,z)] : []));
+    level.basinLights = [[9,12,-.35],[18,12,-.35],[26,12,-.35],[35,12,-.35],
+      [10,10,-3],[17,14,-3],[27,8,-3],[34,15,-3]].map(([col,row,y]) => ({...point(col,row),y}));
+    level.mineStages = [19*TILE,36*TILE];
+    object("shop", 5, 11);
+    object("shop", 23, 12);
+    object("shop", 37, 13);
+    paint(51, 12, 1, 1, "O");
+    object("hole", 51, 12);
+    const crystalColors = [[.24,.90,1],[.77,.35,1],[1,.40,.65],[.42,1,.65],[1,.71,.22],[.40,.53,1]];
+    const deposit = (col,row,index,mount,direction) => object("crystal",col,row,{
+      scale:2.6+(index%4)*.52, color:crystalColors[index%crystalColors.length], mount, direction
+    });
+    let cluster = 0;
+    for (let col=37; col<=49; col+=2) {
+      deposit(col,col >= 39 && col <= 47 ? 1 : 3,cluster++,"wall",[0,1]);
+      deposit(col,col >= 39 && col <= 47 ? 23 : 21,cluster++,"wall",[0,-1]);
+      deposit(col,8+col%4,cluster++,"ceiling");
+      deposit(col,15+col%3,cluster++,"ceiling");
     }
-    actor("miner", 16, 10);
-    lights([2, 11, 14, 19, 23], [5, 8, 12]);
+    for (const row of [3,8,15,20]) {
+      deposit(49,row,cluster++,"wall",[-1,0]);
+      if (row === 3 || row === 20) deposit(36,row,cluster++,"wall",[1,0]);
+    }
+    for (const [col,row] of [[37,5],[41,19],[45,6],[47,18],[48,14]]) deposit(col,row,cluster++,"ground");
+    actor("miner", 50, 12, {angle:-Math.PI/2});
+    lights([4,7], [7,12,17]);
+    lights([21,24], [8,12,16]);
+    lights([38,44,49], [6,12,18]);
   }
 
   if (id === "maze") {
     level.spawn = {...point(1, 12), yaw: Math.PI / 2};
     makeBackrooms(level, paint, versus);
     if (versus) {
-      const names = ["Lina","Noé","Sam","Jade","Milo","Zoé","Axel"];
-      names.forEach((nickname,i) => {
-        const lane = [-2,-1,0,1,2,-1,1][i];
+      survivors([-2,-1,0,1,2,-1,1].map((lane,i) => {
         const endX = i >= 5 ? center(3) : center(6) - Math.abs(lane)*2.1;
-        const startX = endX - 2.5;
-        actor("bot", 3, 12, {nickname, color: PALETTE[i%PALETTE.length][1],
-          x:startX, z:center(12+lane), angle:Math.PI/2, startX, endX});
-      });
+        return {startX:endX-2.5,endX,z:center(12+lane)};
+      }));
     } else {
       object("shop", 3, 14);
       object("shop", 11, 12);
       object("shop", 27, 20);
       actor("mannequin", 13, 12);
-      actor("spider", 30, 20);
+      actor("spider", 6, 12, {climbStart: "ceiling", y:level.height-.10, angle:-Math.PI/2});
     }
     level.navigation = cells.map((row,z) => row.map((tile,x) =>
       tile !== "#" && !blocked(level,center(x),center(z),.34,true)));
@@ -233,7 +284,8 @@ function tileAt(level, x, z) {
 function blocked(level, x, z, radius = .28, avoidPits = false) {
   for (const dx of [-radius, radius]) for (const dz of [-radius, radius]) {
     const tile = tileAt(level, x + dx, z + dz);
-    if (tile === "#" || (avoidPits && (tile === "!" || tile === "O" || floorAt(level,x+dx,z+dz) > 0))) return true;
+    if (tile === "#" || (avoidPits && (tile === "!" || tile === "O" || isWater(tile) ||
+        (!level.versus && floorAt(level,x+dx,z+dz) > 0)))) return true;
   }
   if (level.furniture) {
     // Les meubles laissent le passage entre les centres des cases.
@@ -265,6 +317,13 @@ function pathTo(level, from, to) {
       if (next < 0 || next >= previous.length || previous[next] !== -1) continue;
       const x = next % width, z = Math.floor(next / width);
       if (level.navigation ? !level.navigation[z][x] : blocked(level,center(x),center(z),.34,true)) continue;
+      if (level.id === "prison" && level.versus) {
+        // Tester le ressaut au bord de la case, entre les deux centres.
+        const fromX = center(col), fromZ = center(Math.floor(cell/width));
+        const dx = (center(x)-fromX)/TILE, dz = (center(z)-fromZ)/TILE;
+        const edgeX = fromX+dx*TILE/2, edgeZ = fromZ+dz*TILE/2;
+        if (floorAt(level,edgeX+dx*.01,edgeZ+dz*.01)-floorAt(level,edgeX-dx*.01,edgeZ-dz*.01) > .23) continue;
+      }
       previous[next] = cell;
       if (next === goal) {
         const path = [];
