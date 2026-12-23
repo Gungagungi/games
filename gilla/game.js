@@ -552,7 +552,7 @@ function breakGlass(item) {
   item.open = true;
   addParticles(item.x,item.y+1.55,item.z,27,[.48,.76,.85]);
   effect("glass");
-  tell(itemCount("glass") === 2 ? "Sautez du caillebotis pour atteindre les trois portes." : "Suivez la passerelle et traversez l’autre vitre en courant.");
+  tell(itemCount("glass") === 2 ? "Avancez vers le hall pour rejoindre les trois portes." : "Longez la passerelle et traversez l’autre vitre en courant.");
 }
 
 function action() {
@@ -662,15 +662,20 @@ function walk(dt) {
       }
     }
     const before = {x: player.x, z: player.z};
-    const canWalk = (x,z) => {
+    const advance = (x,z) => {
+      const current = floorAt(level,player.x,player.z);
       const next = floorAt(level,x,z);
-      if (next > player.height || blocked(level,x,z)) return false;
-      if (next < floor && (itemCount("glass") < 2 || player.height <= floor)) return false;
-      return !level.objects.some(item =>
-        item.type === "shop" && Math.abs(x-item.x)<.72 && Math.abs(z-item.z)<1.17);
+      if (blocked(level,x,z) || level.objects.some(item =>
+        item.type === "shop" && Math.abs(x-item.x)<.72 && Math.abs(z-item.z)<1.17)) return;
+      const onSteps = tileAt(level,player.x,player.z) === ">" || tileAt(level,x,z) === ">";
+      const followsStep = onSteps && player.height === current && Math.abs(next-current) < .46;
+      if (next > player.height && !followsStep) return;
+      player.x = x;
+      player.z = z;
+      if (followsStep) player.height = next;
     };
-    if (canWalk(player.x+dx,player.z)) player.x += dx;
-    if (canWalk(player.x,player.z+dz)) player.z += dz;
+    advance(player.x+dx,player.z);
+    advance(player.x,player.z+dz);
     if (floor && !floorAt(level,player.x,player.z)) messageUntil = time;
     moved = distance(before,player);
     player.step += moved;
@@ -717,7 +722,12 @@ function escapeRoute(actor, hunter) {
 }
 
 function moveActor(actor, target, speed, dt) {
-  if (time >= (actor.planAt || 0) || actor.destination !== target) {
+  const direct = actor.type !== "bot" && clearLine(actor,target,.32);
+  if (direct) {
+    actor.path = null;
+    actor.planAt = 0;
+  }
+  if (!direct && (time >= (actor.planAt || 0) || actor.destination !== target)) {
     actor.destination = target;
     actor.path = pathTo(level, actor, target);
     actor.planAt = actor.type === "bot" ? Infinity : time + .43 + Math.random()*.24;
@@ -726,7 +736,7 @@ function moveActor(actor, target, speed, dt) {
   // Ne pas reprendre un ancien chemin après avoir pris un raccourci.
   if (actor.type === "bot" && actor.path?.length > 1 && clearLine(actor,actor.path[1],.38)) actor.path.shift();
   const next = actor.type === "bot" ? actor.path?.[0] ?? target :
-    clearLine(actor,target,.32) ? target : actor.path?.[0];
+    direct ? target : actor.path?.[0];
   if (!next) return;
   const gap = distance(actor,next);
   if (gap < .08) return;
@@ -758,6 +768,7 @@ function chooseMonster() {
     chosen.label.className = "griner";
     chosen.label.style.removeProperty("--tint");
     chosen.label.textContent = chosen.nickname + " · GRINER";
+    chosen.labelSize = null;
     tell(chosen.nickname + " se transforme en Griner ! Survivez 3 minutes.",5);
   } else {
     tell("Vous êtes le Griner ! F pour hurler · " + (touchQuery.matches ? "E" : "X ou clic gauche") + " pour dévorer.",6);
@@ -920,8 +931,12 @@ function objective() {
     : `Échappez au Griner · Alliés · ${round.total-1-round.caught} / ${round.total-1}`;
   if (level.id === "prison") {
     const glass = itemCount("glass"), doors = itemCount("door");
-    if (glass < 2) return `Brisez les vitres en courant · ${glass} / 2`;
-    if (floorAt(level,player.x,player.z)) return touchQuery.matches ? "Sautez de la passerelle" : "Sautez de la passerelle · Espace";
+    if (glass < 2) {
+      if (!floorAt(level,player.x,player.z)) return `Reprenez l’escalier au centre du hall · Vitres ${glass} / 2`;
+      if (glass === 1 && player.x >= 10*TILE) return "Longez la passerelle vers l’autre vitre · 1 / 2";
+      return `Brisez les vitres en courant · ${glass} / 2`;
+    }
+    if (floorAt(level,player.x,player.z)) return "Avancez jusqu’au bord de la passerelle pour descendre";
     if (doors < 3) return `Ouvrez les portes métalliques · ${doors} / 3`;
     return "Prenez l’ascenseur vers la mine";
   }
@@ -962,7 +977,7 @@ function visibleInMaze(camera,actor) {
   return true;
 }
 
-function positionLabel(actor,camera) {
+function positionLabel(actor,camera,placed) {
   const label = actor.label;
   const dx = actor.x-camera.x, dz = actor.z-camera.z;
   const dy = 2.4*actor.scale-camera.y;
@@ -973,8 +988,22 @@ function positionLabel(actor,camera) {
   const focal = Math.max(1.3*canvas.clientHeight,.92*canvas.clientHeight**2/canvas.clientWidth)/2;
   const right = dx*Math.cos(camera.yaw)-dz*Math.sin(camera.yaw);
   const up = dy*Math.cos(camera.pitch)-forward*Math.sin(camera.pitch);
-  label.style.left = canvas.clientWidth/2+right*focal/depth+"px";
-  label.style.top = canvas.clientHeight/2-up*focal/depth+"px";
+  const x = canvas.clientWidth/2+right*focal/depth;
+  const y = canvas.clientHeight/2-up*focal/depth;
+  const {width,height} = actor.labelSize ??= {width:label.offsetWidth,height:label.offsetHeight};
+  const bounds = {left:x-width/2, right:x+width/2, top:y-height, bottom:y};
+  label.hidden = bounds.right < 0 || bounds.left > canvas.clientWidth ||
+    bounds.bottom < 0 || bounds.top > canvas.clientHeight;
+  if (label.hidden) return;
+  let overlap;
+  while ((overlap = placed.find(rect => bounds.left < rect.right+4 && bounds.right > rect.left-4 &&
+      bounds.top < rect.bottom+4 && bounds.bottom > rect.top-4))) {
+    bounds.bottom = overlap.top-4;
+    bounds.top = bounds.bottom-height;
+  }
+  placed.push(bounds);
+  label.style.left = x+"px";
+  label.style.top = bounds.bottom+"px";
 }
 
 function draw() {
@@ -1003,8 +1032,12 @@ function draw() {
   for (const item of level.objects) {
     if (distance(camera,item) < mapDistance) objectModel(vertices,glass,item,time);
   }
+  if (round.mode === "versus") {
+    const placed = [];
+    const actors = [...level.actors].sort((a,b) => distance(a,camera)-distance(b,camera));
+    for (const actor of actors) positionLabel(actor,camera,placed);
+  }
   for (const actor of level.actors) {
-    if (actor.label) positionLabel(actor,camera);
     if (actor.active && distance(camera,actor) < mapDistance) {
       if (death?.actor === actor && deathFrame !== undefined) {
         characterModel(attacker,{...actor,angle:camera.yaw+Math.PI,attack:death.attack,phase:deathFrame},time+deathFrame);
