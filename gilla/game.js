@@ -44,6 +44,35 @@ try {
 let audio;
 let master;
 let ambience;
+const soundBuffers = new Map();
+
+async function loadSound(kind) {
+  const response = await fetch(`sounds/${kind}.wav`);
+  if (!response.ok) throw new Error(`Son indisponible : ${kind}`);
+  return audio.decodeAudioData(await response.arrayBuffer());
+}
+
+async function loadSoundBank(ambienceBed, oscillators) {
+  const effects = Object.keys(sounds).map(async kind => {
+    soundBuffers.set(kind, await loadSound(kind));
+  });
+  const background = loadSound("ambience").then(buffer => {
+    const now = audio.currentTime;
+    const source = audio.createBufferSource();
+    const gain = audio.createGain();
+    source.buffer = buffer;
+    source.loop = true;
+    source.connect(gain).connect(ambience);
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(1, now + .15);
+    source.start();
+    ambienceBed.gain.setValueAtTime(1, now);
+    ambienceBed.gain.linearRampToValueAtTime(0, now + .15);
+    for (const oscillator of oscillators) oscillator.stop(now + .15);
+  });
+  await Promise.allSettled([...effects, background]);
+}
+
 function enableAudio() {
   if (muted) return;
   if (!audio && window.AudioContext) {
@@ -54,14 +83,19 @@ function enableAudio() {
     ambience = audio.createGain();
     ambience.gain.value = 0;
     ambience.connect(master);
+    const ambienceBed = audio.createGain();
+    ambienceBed.connect(ambience);
+    const oscillators = [];
     for (const [frequency, pan] of [[48, -.45], [72.5, .45]]) {
       const oscillator = audio.createOscillator();
       const panner = audio.createStereoPanner();
       panner.pan.value = pan;
       oscillator.frequency.value = frequency;
-      oscillator.connect(panner).connect(ambience);
+      oscillator.connect(panner).connect(ambienceBed);
       oscillator.start();
+      oscillators.push(oscillator);
     }
+    if (location.protocol !== "file:") void loadSoundBank(ambienceBed, oscillators);
   }
   audio?.resume().catch(() => {});
 }
@@ -84,16 +118,25 @@ const sounds = {
 
 function effect(kind, strength = 1, pan = 0) {
   if (!audio || muted || !sounds[kind]) return;
-  const [duration, volume, start, end, cutoff] = sounds[kind];
-  const now = audio.currentTime;
   const gain = audio.createGain();
-  gain.gain.setValueAtTime(Math.max(.001,volume*strength), now);
-  gain.gain.exponentialRampToValueAtTime(.001, now + duration);
   if (pan) {
     const panner = audio.createStereoPanner();
     panner.pan.value = pan;
     gain.connect(panner).connect(master);
   } else gain.connect(master);
+  const buffer = soundBuffers.get(kind);
+  if (buffer) {
+    const source = audio.createBufferSource();
+    gain.gain.value = strength;
+    source.buffer = buffer;
+    source.connect(gain);
+    source.start();
+    return;
+  }
+  const [duration, volume, start, end, cutoff] = sounds[kind];
+  const now = audio.currentTime;
+  gain.gain.setValueAtTime(Math.max(.001,volume*strength), now);
+  gain.gain.exponentialRampToValueAtTime(.001, now + duration);
   const oscillator = audio.createOscillator();
   oscillator.type = kind === "scream" || kind === "growl" ? "sawtooth" :
     kind === "clack" || kind === "scrape" ? "triangle" : "sine";
