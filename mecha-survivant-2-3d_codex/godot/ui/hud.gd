@@ -57,17 +57,14 @@ func _draw_lab(vp: Vector2, mech: Mech) -> void:
 	var goal: Vector3 = lab.guide_point(door)
 	var offset := goal - mech.position
 	var dir := Vector2(offset.dot(game.camera.right_flat()), -offset.dot(game.camera.forward_flat())).normalized()
-	var p := Vector2(vp.x * 0.5 - 115, 44)
-	draw_rect(Rect2(p - Vector2(30, 29), Vector2(290, 76)), Color("06152be8"))
+	var p := Vector2(vp.x * 0.5 - 91, 44)
+	draw_rect(Rect2(p - Vector2(30, 29), Vector2(242, 58)), Color("06152be8"))
 	draw_circle(p, 22, Color("15374c"))
 	draw_colored_polygon(PackedVector2Array([p + dir * 16, p - dir * 8 + dir.orthogonal() * 9,
 		p - dir * 4, p - dir * 8 - dir.orthogonal() * 9]), Color("ffce81"))
-	var destination := "SORTIE" if goal == lab.extraction else "SAS %02d" % (door + 2)
-	_text(p + Vector2(35, -4), "%s   ·   %d m" % [destination, ceili(offset.length())],
+	var destination := "RAYON" if goal == lab.ray_position else "SAS %02d" % (door + 2)
+	_text(p + Vector2(35, 7), "%s   ·   %d m" % [destination, ceili(offset.length())],
 		22, Color("fff0cb"))
-	var seconds := ceili(maxf(0.0, lab.DURATION - lab.elapsed))
-	var status := "EXTRACTION OUVERTE" if seconds == 0 else "EXTRACTION DANS %d s" % seconds
-	_text(p + Vector2(35, 25), status, 17, Color("82ffdd") if seconds == 0 else Color("acd9e5"))
 	var gap := mech.position.distance_to(game.waves.boss.position)
 	_text(Vector2(24, 42), "LE DESTRUCTEUR   %d m" % ceili(gap), 21, Color("ff9c77"))
 

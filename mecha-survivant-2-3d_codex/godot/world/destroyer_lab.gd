@@ -2,21 +2,18 @@ extends Village
 ## Six galeries reliées par des sas alternés. La grille sert aussi aux
 ## collisions de la caméra et au guidage du Destructeur d'une salle à l'autre.
 
-const DURATION := 60.0
-const SECTORS := ["CONFINEMENT", "ANALYSES", "CRYOGÉNIE", "RÉACTEUR", "CONTRÔLE", "EXTRACTION"]
+const SECTORS := ["CONFINEMENT", "ANALYSES", "CRYOGÉNIE", "RÉACTEUR", "CONTRÔLE", "TÉLÉPORTATION"]
 const FIRST_ROW := 9
 const ROW_SPACING := 13
 const LEFT_LANE := 16
 const RIGHT_LANE := 54
 const WALL_HEIGHT := 11.0
-const EXIT_RADIUS := 3.0
+const RAY_RADIUS := 3.0
 
-var elapsed := 0.0
-var extraction: Vector3
+var ray_position: Vector3
 var _doors: Array[Vector3] = []
 var _route: Array[Vector3] = []
 var _pilot_checkpoint := 0
-var _exit_signal: StandardMaterial3D
 
 func start_position() -> Vector3:
 	return _at(LEFT_LANE + 4, FIRST_ROW)
@@ -33,7 +30,7 @@ func generate() -> void:
 	_hit_r.resize(n)
 	_reach.resize(n)
 	_center = cell_of(Vector2(start_position().x, start_position().z))
-	extraction = _at(LEFT_LANE, FIRST_ROW + ROW_SPACING * (SECTORS.size() - 1))
+	ray_position = _at(LEFT_LANE, FIRST_ROW + ROW_SPACING * (SECTORS.size() - 1))
 	var floor_mat := Shapes.mat(Color("263744"), 0.14)
 	var wall_mat := Shapes.mat(Color("445768"), 0.24)
 	var frame := Shapes.mat(Color("152833"), 0.3)
@@ -72,14 +69,14 @@ func generate() -> void:
 
 	_build_walls(wall_mat)
 	_compute_reach()
-	_exit_signal = Shapes.glow_mat(Color("ff9941"), 1.4)
-	Shapes.cylinder(self, EXIT_RADIUS, 0.20, extraction + Vector3.DOWN * 0.08, frame, 32)
-	var ring := Shapes.ring(self, 0.92, _exit_signal)
-	ring.position = extraction + Vector3.UP * 0.06
-	ring.scale = Vector3(EXIT_RADIUS, 0.05, EXIT_RADIUS)
-	Shapes.cylinder(self, 0.12, 8, extraction + Vector3.UP * 4, _exit_signal)
-	_sign("SORTIE   •   PLACE CENTRALE", extraction + Vector3(0, 6.8, 8.94),
-		Color("adf9ff"), 0.014).rotation.y = PI
+	var gold := Shapes.glow_mat(Color("ffd34d"), 2.0)
+	Shapes.cylinder(self, RAY_RADIUS, 0.20, ray_position + Vector3.DOWN * 0.08, frame, 32)
+	var ring := Shapes.ring(self, 0.92, gold)
+	ring.position = ray_position + Vector3.UP * 0.06
+	ring.scale = Vector3(RAY_RADIUS, 0.05, RAY_RADIUS)
+	Shapes.cylinder(self, 0.45, WALL_HEIGHT, ray_position + Vector3.UP * WALL_HEIGHT * 0.5, gold)
+	_sign("RAYON   •   PLACE CENTRALE", ray_position + Vector3(0, 6.8, 8.94),
+		Color("ffce81"), 0.014).rotation.y = PI
 
 func lighting() -> Environment:
 	var env := Environment.new()
@@ -93,13 +90,10 @@ func lighting() -> Environment:
 	env.fog_density = 0.005
 	return env
 
-func advance(delta: float, player: Vector3) -> bool:
-	var previous := elapsed
-	elapsed += delta
-	if previous < DURATION and elapsed >= DURATION:
-		_exit_signal.albedo_color = Color("51ffcf") * 1.6
-		AudioManager.sfx("ui_click")
-	return elapsed >= DURATION and player.distance_squared_to(extraction) <= EXIT_RADIUS * EXIT_RADIUS
+func crosses_ray(from: Vector2, to: Vector2) -> bool:
+	var center := Vector2(ray_position.x, ray_position.z)
+	var closest := Geometry2D.get_closest_point_to_segment(center, from, to)
+	return closest.distance_squared_to(center) <= RAY_RADIUS * RAY_RADIUS
 
 func next_door(player: Vector3) -> int:
 	for i in _doors.size():
@@ -109,12 +103,12 @@ func next_door(player: Vector3) -> int:
 	return _doors.size()
 
 func guide_point(door: int) -> Vector3:
-	return _doors[door] + Vector3.BACK * 5.1 if door < _doors.size() else extraction
+	return _doors[door] + Vector3.BACK * 5.1 if door < _doors.size() else ray_position
 
-func pilot_move(player: Vector3) -> Vector3:
+func pilot_offset(player: Vector3) -> Vector3:
 	if _pilot_checkpoint < _route.size() - 1 and player.distance_squared_to(_route[_pilot_checkpoint]) < 0.64:
 		_pilot_checkpoint += 1
-	return (_route[_pilot_checkpoint] - player).limit_length(1.0)
+	return _route[_pilot_checkpoint] - player
 
 func _shell(rect: Rect2i, floor_mat: Material, ceiling: Material) -> void:
 	var middle := (Vector2(rect.position) + Vector2(rect.size) * 0.5) * CELL

@@ -41,7 +41,7 @@ const POTION_CAP := 3
 const POTION_MIN_DIST := 140.0 * Units.PX
 const POTION_MAX_DIST := 320.0 * Units.PX
 const LUNGE_SPEED := 3.5
-const PURSUIT_SPEED_RATIO := 0.88
+const PURSUIT_SPEED_RATIO := 0.96
 
 var _visor_cd := 1.5
 var _fan_cd := FAN_INTERVAL

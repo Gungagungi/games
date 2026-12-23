@@ -462,7 +462,10 @@ func _process(delta: float) -> void:
 	var enemies := get_tree().get_nodes_in_group("enemies")
 	var auto_target: Enemy = null
 	if lab != null and GameState.autopilot:
-		mech.move_dir = lab.pilot_move(mech.position)
+		var offset := lab.pilot_offset(mech.position)
+		mech.move_dir = offset.limit_length(1.0)
+		if offset.length() > 8.0 and waves.boss.distance_to_mech() < 9.0:
+			mech.try_dash()
 		if mech.move_dir.length_squared() > 0.01:
 			camera.yaw = lerp_angle(camera.yaw, atan2(-mech.move_dir.x, -mech.move_dir.z),
 				minf(1.0, delta * 6.0))
@@ -471,8 +474,8 @@ func _process(delta: float) -> void:
 	else:
 		mech.move_dir = _read_move()
 	mech.aim_yaw = camera.yaw
-	# Les améliorations de vitesse écourteraient le trajet devant le sas
-	# d'extraction. Le dash reste disponible pour semer le Destructeur.
+	# La marche de base fixe le rythme de la poursuite. Le dash permet
+	# de prendre de l'avance sur le Destructeur.
 	var motion := mech.step(delta, Mech.BASE_SPEED if lab else INF)
 	if not mech.alive:
 		return
@@ -483,15 +486,17 @@ func _process(delta: float) -> void:
 	var displacement := Vector2(motion.x, motion.z)
 	var steps := maxi(1, ceili(displacement.length() / (Village.CELL * 0.5))) if lab else 1
 	for i in steps:
-		moved = level.move_circle(moved, displacement / steps, 0.42 if mech.pilot else Mech.RADIUS)
+		var next := level.move_circle(moved, displacement / steps, 0.42 if mech.pilot else Mech.RADIUS)
+		if lab != null and lab.crosses_ray(moved, next):
+			_finish_sequence()
+			return
+		moved = next
 	mech.position = Vector3(moved.x, 0.0, moved.y)
 	level.update_flow(moved)
 
 	if lab != null:
 		camera.follow(delta)
-		if lab.advance(delta, mech.position):
-			_finish_sequence()
-		elif GameState.smoke_test:
+		if GameState.smoke_test:
 			_smoke_tick(delta, enemies)
 		return
 	camera.follow(delta)
@@ -940,7 +945,7 @@ func _leave_lab() -> void:
 
 func _finish_sequence() -> void:
 	if GameState.smoke_test:
-		print("[smoke] sortie du laboratoire après %.1f s — retour en ville" % lab.elapsed)
+		print("[smoke] rayon atteint — téléportation sur la place de la ville")
 	GameState.running = false
 	camera.cockpit = false
 	_firing = false
@@ -949,7 +954,7 @@ func _finish_sequence() -> void:
 	_banner.hide()
 	_leave_lab()
 	finale = preload("res://fx/finale.gd").new()
-	finale.position = village.start_position() - Vector3.RIGHT * 6.0
+	finale.position = village.start_position()
 	finale.rotation.y = PI / 2.0
 	add_child(finale)
 	finale.begin(mech,waves.boss,camera)

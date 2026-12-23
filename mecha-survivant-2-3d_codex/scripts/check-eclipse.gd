@@ -161,23 +161,34 @@ func _initialize():
 		var d = b.distance_to_mech()
 		b._behaviour(0.1)
 		assert(b.alive and is_equal_approx(d - b.distance_to_mech(), g.mech.BASE_SPEED * b.PURSUIT_SPEED_RATIO * 0.1))
-		assert(lab.is_reachable(Vector2(lab.extraction.x, lab.extraction.z)))
+		var ray = Vector2(lab.ray_position.x, lab.ray_position.z)
+		assert(lab.is_reachable(ray))
+		assert(lab.crosses_ray(ray - Vector2.RIGHT * 4, ray + Vector2.RIGHT * 4))
+		assert(not lab.crosses_ray(ray + Vector2.UP * 4, ray + Vector2.UP * 5))
+		var start = g.mech.position
 		g._pause()
 		g._process(.1)
-		assert(lab.elapsed == 0.0)
+		assert(g.mech.position == start and g.lab == lab)
 		g._resume_or_start()
 		var points = progress.points
-		gs.autopilot = true
-		while lab.elapsed < 65.0 and g.lab:
+		if mode == "destroyer":
+			# Le rayon renvoie en ville dès la première frame de contact.
+			g.mech.position = lab.ray_position
 			g._process(.05)
-			if g.lab:
+		else:
+			gs.autopilot = true
+			for i in 1300:
+				g._process(.05)
+				if not g.lab:
+					break
 				b._process(.05)
-		gs.autopilot = false
-		assert(lab.elapsed >= lab.DURATION and lab.elapsed < 65.0)
+				assert(g.mech.alive)
+			gs.autopilot = false
 		assert(g.lab == null and v.visible and g.camera.environment == null)
 		assert(g.finale!=null and not gs.running)
 		var f = g.finale
-		assert(f.position.distance_to(v.start_position()) <= 6.0)
+		assert(f.position.is_equal_approx(v.start_position()))
+		assert(g.mech.position.is_equal_approx(v.start_position()))
 		f.advance(1.55)
 		var tip = f.beam.to_global(Vector3.UP*0.5)
 		assert(tip.distance_to(b.anchor_point(b.CORE))<.01)
