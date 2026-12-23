@@ -5,6 +5,7 @@ extends Node
 
 const PATH := "user://save.cfg"
 
+var checkpoint := {}
 var gold := 0
 var sword_tier := 0
 var armor_tier := 0
@@ -37,6 +38,19 @@ func _ready() -> void:
 	var c := String(cfg.get_value("save", "hero_class", "survivant"))
 	hero_class = c if owned_classes.has(c) else "survivant"
 
+	var saved: Dictionary = cfg.get_value("save", "checkpoint", {})
+	if Data.ELEMENTS.has(saved.get("element")) and Data.DIFFICULTIES.has(saved.get("difficulty")) \
+			and owns_class(saved.get("hero", "")) and saved.get("wave", 0) > 0:
+		checkpoint = saved
+
+func save_wave() -> void:
+	if Game.boss_rush or Game.smoke_test:
+		return
+	checkpoint = {"element": Game.element, "difficulty": Game.difficulty,
+		"hero": hero_class, "wave": Game.wave, "queue": Game.boss_queue.duplicate(),
+		"gold": Game.run_gold}
+	write()
+
 func write() -> void:
 	if Game.smoke_test:
 		return
@@ -50,6 +64,7 @@ func write() -> void:
 	cfg.set_value("save", "muted", muted)
 	cfg.set_value("save", "hero_class", hero_class)
 	cfg.set_value("save", "owned_classes", owned_classes)
+	cfg.set_value("save", "checkpoint", checkpoint)
 	cfg.save(PATH)
 
 func sword() -> Dictionary:

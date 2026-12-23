@@ -418,7 +418,17 @@ d'élément, le Nécromancien Putréfié et la Créature cauchemardesque
 ### Écarts assumés avec la v1
 
 - **P ramène au menu principal** depuis la partie, la forge ou l'écran de fin
-  (la partie en cours est abandonnée, l'or gagné reste acquis). Absent de la v1.
+  et conserve le début de la vague en cours. Au lancement ou au retour au menu,
+  Entrée reprend cette vague à pleine vie, N ouvre le menu pour une nouvelle
+  partie. Le combat suivant remplace la sauvegarde. Défaite et victoire
+  l’effacent. Le Conclave et les tests smoke la laissent intacte.
+  `Save.checkpoint` conserve élément, difficulté, classe, vague, ordre des
+  boss du Chaos et or de la partie au début de la vague. L’or du portefeuille
+  et la forge restent acquis indépendamment.
+- L’arène mesure 1080 × 720 et reste entièrement visible dans les 900 × 600
+  de l’interface. Marcher sur la lave inflige 4 dégâts puis 2 toutes les
+  20 frames avant protection. La brûlure dure encore environ 2 s après la
+  sortie. La lave est inoffensive dans le Conclave et pendant la finale de l’Œil.
 - **Sélecteur de vague de départ** au menu (boutons −5/−1/+1/+5, touches A/E),
   absent de la v1 : `Game.start_wave`, borné à la vague du boss final de
   l'élément (30 Ombre, 40 Chaos), sinon à 50. Non sauvegardé. Un départ en

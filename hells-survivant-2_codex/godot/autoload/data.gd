@@ -3,7 +3,8 @@ extends Node
 ## La v1 comptait en pixels/frame et en frames : ici tout est en pixels/seconde
 ## et en secondes (×60 ou ÷60), l'arène gardant ses 900×600 px.
 
-const ARENA := Vector2(900, 600)
+const VIEW := Vector2(900, 600)
+const ARENA := VIEW * 1.2
 
 ## PV des monstres et boss en plus par niveau d'épée (0 = poings nus) :
 ## ×1 aux poings nus, ×2,5 avec Excalibur déchue.

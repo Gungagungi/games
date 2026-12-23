@@ -24,7 +24,7 @@ const RUSH_INSPECT_SWITCH := 40.0
 const RUSH_GAP := 6.0
 ## Anneau d'apparition : centre un peu sous celui de l'arène et demi-axes,
 ## pour qu'aucun boss ne naisse sous la barre du HUD.
-const RUSH_RING_CENTER := Vector2(450, 325)
+const RUSH_RING_CENTER := Data.ARENA / 2.0 + Vector2(0, 25)
 const RUSH_RING := Vector2(330, 175)
 ## Bande du haut réservée au HUD (barre du Conclave) : un boss n'y monte pas,
 ## sinon son nom et sa barre de vie passeraient dessous.
@@ -99,9 +99,12 @@ func _ready() -> void:
 	add_child(dark)
 	_camera = Camera2D.new()
 	_camera.anchor_mode = Camera2D.ANCHOR_MODE_FIXED_TOP_LEFT
+	_camera.zoom = Data.VIEW / Data.ARENA
 	add_child(_camera)
 	add_child(preload("res://scenes/seals.gd").new())
-	add_child(preload("res://scenes/sparks.gd").new())
+	var sparks := preload("res://scenes/sparks.gd").new()
+	sparks.bounds = Data.ARENA
+	add_child(sparks)
 	ground_layer = Node2D.new()
 	add_child(ground_layer)
 	entities = Node2D.new()
@@ -257,7 +260,14 @@ func reset_player() -> void:
 	player.revive()
 	player.refresh_equipment()
 
-func start_run(start_wave := 1) -> void:
+func resume_run() -> void:
+	var saved := Save.checkpoint
+	Game.element = saved.element
+	Game.difficulty = saved.difficulty
+	Save.hero_class = saved.hero
+	start_run(saved.wave, false, saved)
+
+func start_run(start_wave := 1, rush := false, saved := {}) -> void:
 	clear_run()
 	reset_player()
 	Game.wave = start_wave
@@ -265,11 +275,14 @@ func start_run(start_wave := 1) -> void:
 	enemies_to_spawn = 0
 	spawn_timer = 0
 	Game.run_gold = 0
-	Game.boss_rush = false
+	Game.boss_rush = rush
 	rush_intro = 0
 	_inspected = null
 	Game.boss_queue.clear()
-	if Game.is_chaos():
+	if not saved.is_empty():
+		Game.boss_queue.assign(saved.queue)
+		Game.run_gold = saved.gold
+	elif Game.is_chaos():
 		for id: String in Data.MOB_ELEMENTS:
 			Game.boss_queue.append(id)
 		Game.boss_queue.shuffle()
@@ -277,6 +290,7 @@ func start_run(start_wave := 1) -> void:
 		# passées sont réputés tués.
 		for _i in mini((start_wave - 1) / 5, Game.boss_queue.size()):
 			Game.boss_queue.pop_front()
+	Save.save_wave()
 	Game.set_state("playing")
 	Audio.play_music("combat")
 
@@ -289,6 +303,8 @@ func _tick() -> void:
 			_rift = null
 		return
 	_update_player()
+	if Game.state != "playing":
+		return
 	if finale != null:
 		_tick_finale()
 	if Game.boss_rush:
@@ -365,6 +381,12 @@ func _update_player() -> void:
 		player.bleed_timer -= 1
 		if player.bleed_timer % 30 == 0:
 			hit_player(2.0)
+	# Laisser défiler le compteur sur la lave pour conserver les dégâts périodiques.
+	if harms_player() and finale == null and eye == null and player.burn_timer <= 100 \
+			and _lava_cells.has(Vector2i(player.position / TILE)):
+		if player.burn_timer == 0:
+			hit_player(4.0)
+		player.burn_timer = 120 if player.burn_timer == 0 else player.burn_timer + 20
 	if player.burn_timer > 0:
 		player.burn_timer -= 1
 		if player.burn_timer % 20 == 0:
@@ -514,6 +536,7 @@ func _update_waves() -> void:
 			spawn_timer = 35
 	if enemies.is_empty() and enemies_to_spawn == 0 and wave_intermission == 0:
 		Game.wave += 1
+		Save.save_wave()
 		wave_intermission = 90
 		Fx.float_text(fx_layer, Data.ARENA / 2.0 - Vector2(0, 40), "Vague %d dans 1,5s" % Game.wave, Color("#ffd23c"), true)
 
@@ -526,7 +549,7 @@ func _start_wave() -> void:
 			player.moving = false
 			_rift = Rift.new()
 			_rift.boss = boss
-			_rift.position = Vector2(680 if player.position.x < 450 else 220, 205)
+			_rift.position = Data.ARENA * Vector2(0.75 if player.position.x < Data.ARENA.x / 2 else 0.25, 0.34)
 			_rift.z_index = 1
 			_rift.material = Fx.unshaded()
 			add_child(_rift)
@@ -566,7 +589,7 @@ func _drop_potion() -> void:
 	# un emplacement atteignable sans traverser toute l'arène.
 	for _i in 12:
 		pos = Vector2(randf_range(margin, Data.ARENA.x - margin), randf_range(margin, Data.ARENA.y - margin))
-		if pos.distance_to(player.position) > 140.0:
+		if not _lava_cells.has(Vector2i(pos / TILE)) and pos.distance_to(player.position) > 140.0:
 			break
 	potion = Pickup.new()
 	potion.position = pos
@@ -943,8 +966,7 @@ func _update_projectiles() -> void:
 ## héros ne peut pas les blesser non plus. Pas de vagues ni de victoire : on en
 ## sort par P.
 func start_boss_rush() -> void:
-	start_run(Data.BOSS_RUSH["wave"])
-	Game.boss_rush = true
+	start_run(Data.BOSS_RUSH["wave"], true)
 	wave_intermission = 0
 	rush_intro = RUSH_INTRO
 	rush_ticks = 0

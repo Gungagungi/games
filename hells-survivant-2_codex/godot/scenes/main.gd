@@ -87,6 +87,49 @@ func _ready() -> void:
 	_on_state(Game.state)
 	Audio.play_music("menu")
 	_start_smoke_if_asked()
+	if not Game.smoke_test:
+		_offer_resume()
+
+var _choice: ColorRect
+
+func _offer_resume() -> void:
+	var saved := Save.checkpoint
+	if saved.is_empty():
+		return
+	_choice = ColorRect.new()
+	_choice.color = Color(0.03, 0, 0, 0.84)
+	menu.add_child(_choice)
+	_choice.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	_choice.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var panel := PanelContainer.new()
+	center.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 16)
+	panel.add_child(box)
+	var title := UiTheme.label("Reprendre la partie ?", 34, UiTheme.GOLD, 5)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	var info := UiTheme.label("%s  •  %s  •  Vague %d" % [
+		Data.ELEMENTS[saved.element].label, Data.DIFFICULTIES[saved.difficulty].label, saved.wave], 20)
+	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(info)
+	var resume := UiTheme.button("Reprendre au début de la vague  [Entrée]", Vector2(430, 50), 20)
+	resume.pressed.connect(_choose_run.bind(true))
+	box.add_child(resume)
+	var fresh := UiTheme.button("Nouvelle partie  [N]", Vector2(430, 50), 20)
+	fresh.pressed.connect(_choose_run.bind(false))
+	box.add_child(fresh)
+
+func _choose_run(resume: bool) -> void:
+	_choice.queue_free()
+	_choice = null
+	if resume:
+		world.resume_run()
+	else:
+		Game.set_start_wave(1)
+		menu.refresh()
 
 func _register_inputs() -> void:
 	var map := {
@@ -115,12 +158,16 @@ func _on_state(s: String) -> void:
 	if shop.visible:
 		shop.refresh()
 	if end_screen.visible:
+		if not Game.boss_rush:
+			Save.checkpoint = {}
+			Save.write()
 		end_screen.present(s == "victory")
 
 func _back_to_menu() -> void:
 	world.clear_run()
 	world.reset_player()
 	Game.set_state("menu")
+	_offer_resume()
 	Audio.play_music("menu")
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -134,6 +181,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed:
 		return
 	var key := (event as InputEventKey).keycode
+	if _choice != null:
+		if not event.is_echo() and key in [KEY_ENTER, KEY_KP_ENTER, KEY_N, KEY_ESCAPE]:
+			_choose_run(key in [KEY_ENTER, KEY_KP_ENTER])
+		return
 	if Game.state == "menu" and not event.is_echo():
 		menu.handle_key(key)
 	elif Game.state == "playing" and key == KEY_SPACE:
@@ -146,8 +197,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			Game.open_shop()
 	elif key == KEY_P and Game.state != "menu":
-		# Retour au menu principal depuis n'importe quel écran ; en partie,
-		# elle est abandonnée (l'or déjà gagné reste acquis).
+		# La vague en cours reste disponible depuis le menu.
 		_back_to_menu()
 	elif key == KEY_ESCAPE and Game.state == "shop":
 		Game.close_shop()
