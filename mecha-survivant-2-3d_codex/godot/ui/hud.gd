@@ -40,14 +40,17 @@ func _draw() -> void:
 		preload("res://ui/cockpit.gd").draw(self,vp)
 	_draw_crosshair(vp * 0.5)
 	_draw_top_left()
-	if game.escape_ray != null:
-		var v: Vector3 = game.escape_ray.global_position - mech.position
+	var goal: Node3D = game.escape_ray
+	if not goal and game.challenge and is_instance_valid(game.challenge.goal):
+		goal = game.challenge.goal
+	if goal:
+		var v: Vector3 = goal.global_position - mech.position
 		var dir := Vector2(v.dot(game.camera.right_flat()),-v.dot(game.camera.forward_flat())).normalized()
 		var p := Vector2(vp.x/2,80)
 		draw_circle(p,32,Color("031429de"))
 		draw_colored_polygon(PackedVector2Array([p+dir*27,p-dir*15+dir.orthogonal()*15,
 			p-dir*7,p-dir*15-dir.orthogonal()*15]),Color("ffdf40"))
-		_text(p+Vector2(-89,54),"RAYON   %d m" % ceili(v.length()),22,Color("ffe651"))
+		_text(p+Vector2(-89,54),"%s   %d m" % ["RAYON" if game.escape_ray else "CIBLE", ceili(v.length())],22,Color("ffe651"))
 	else:
 		_draw_boss_bar(vp)
 	_draw_bars(vp, mech)
@@ -103,12 +106,14 @@ func _draw_top_left() -> void:
 		Vector2(268,99),Vector2(12,99)]), Color("06152bc7"))
 	draw_rect(Rect2(12,10,4,89), Color("ffbe59"))
 	var head := "VAGUE %d / %d" % [GameState.wave, GameState.FINAL_WAVE]
-	if GameState.crystal_training:
+	if game.challenge:
+		head = "MODE ROBOT"
+	elif GameState.crystal_training:
 		head = "ENTRAÎNEMENT"
 	elif GameState.special_level:
 		head = "NIVEAU SPÉCIAL"
 	_text(Vector2(24, 42), head, 30, Color(1, 0.85, 0.5))
-	_text(Vector2(24, 68), "%d détruits  ·  %d restants" % [game.kills, game.waves.remaining()],
+	_text(Vector2(24, 68), game.challenge.objective if game.challenge else "%d détruits  ·  %d restants" % [game.kills, game.waves.remaining()],
 		18, Color(1, 1, 1, 0.85))
 	var pts := "%s  ·  %d pts" % [Skins.get_skin(game.mech.skin_index)["name"], Progress.points]
 	if game.counts_points():
@@ -164,7 +169,7 @@ func _draw_bars(vp: Vector2, mech: Mech) -> void:
 		if game.camera.cockpit:
 			y -= 94
 	_bar(Rect2(x, y - 50, 320, 20), mech.hp / mech.max_hp,
-		Color(0.85, 0.25, 0.3), "BLINDAGE  %d / %d" % [ceili(maxf(mech.hp, 0.0)), int(mech.max_hp)])
+		Color(0.85, 0.25, 0.3), ("PILOTE  %d / %d" if mech.pilot else "BLINDAGE  %d / %d") % [ceili(maxf(mech.hp, 0.0)), int(mech.max_hp)])
 	if mech.shield_max > 0.0:
 		_bar(Rect2(x, y - 24, 320, 14), mech.shield / mech.shield_max, Color(0.35, 0.7, 1.0),
 			"BOUCLIER  %d" % int(mech.shield))

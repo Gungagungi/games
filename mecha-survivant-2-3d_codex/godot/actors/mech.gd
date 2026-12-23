@@ -35,6 +35,8 @@ const RADIUS := 1.0
 const CENTER_HEIGHT := 1.9
 const HEIGHT := 3.4
 
+var pilot: Node3D
+var pistol: Node3D
 var max_hp := 100.0
 var hp := 100.0
 var max_stamina := 100.0
@@ -112,6 +114,10 @@ func _ready() -> void:
 ## Change l'apparence du mech. `silhouette` : un skin verrouillé, vu dans le
 ## garage en ombre noire.
 func apply_skin(index: int, silhouette := false) -> void:
+	if pilot != null:
+		pilot.queue_free()
+		pilot = null
+		pistol = null
 	for n in [legs, torso, _burn_fx, _shield_bubble]:
 		if n != null:
 			remove_child(n)
@@ -384,7 +390,7 @@ func can_dash() -> bool:
 	return dash_cd <= 0.0 and stamina >= dash_cost
 
 func center() -> Vector3:
-	return position + Vector3(0, CENTER_HEIGHT, 0)
+	return position + Vector3(0, 1.0 if pilot else CENTER_HEIGHT, 0)
 
 ## Dash dans la direction de marche ; à l'arrêt, droit devant (la v2 au doigt
 ## gardait aussi le dernier cap : au clavier comme au doigt, en 3D, « devant »
@@ -447,6 +453,10 @@ func _animate(delta: float, spd: float) -> void:
 	var amount := clampf(spd / BASE_SPEED, 0.0, 1.0)
 	_walk_phase += delta * (4.0 + 6.0 * amount) * (1.0 if amount > 0.05 else 0.0)
 	var swing := sin(_walk_phase) * 0.55 * amount
+	if pilot:
+		pilot.rotation.y = torso.rotation.y
+		pilot.get_node("Left").rotation.x = swing
+		pilot.get_node("Right").rotation.x = -swing
 	_leg_pivots[0].rotation.x = swing
 	_leg_pivots[1].rotation.x = -swing
 	var bob := absf(cos(_walk_phase)) * 0.12 * amount
@@ -490,10 +500,10 @@ func fire(target: Vector3, delta: float) -> Array:
 		_recoil[_muzzle_i] = 0.25
 		_flash_t[_muzzle_i] = 0.05
 		_muzzle_i = 1 - _muzzle_i
-		var origin := muzzle.global_position
+		var origin := pistol.global_position if pilot else muzzle.global_position
 		var dir := (target - origin).normalized()
-		for i in multi_shot:
-			var offset := (i - (multi_shot - 1) * 0.5) * SALVO_SPREAD
+		for i in (1 if pilot else multi_shot):
+			var offset := 0.0 if pilot else (i - (multi_shot - 1) * 0.5) * SALVO_SPREAD
 			shots.append([origin, dir.rotated(Vector3.UP, offset)])
 	AudioManager.sfx("shoot", -14.0)
 	return shots
@@ -577,3 +587,37 @@ func die() -> void:
 	burn_time = 0.0
 	AudioManager.sfx("game_over")
 	EventBus.player_died.emit()
+
+func eject() -> void:
+	visible = true
+	legs.hide()
+	torso.hide()
+	max_hp = 20
+	hp = max_hp
+	shield_max = 0
+	shield = 0
+	hp_regen = 0
+	burn_time = 0
+	invuln = 1.5
+	fire_cd = 0
+	fire_interval = minf(fire_interval, 0.16)
+	bullet_damage *= multi_shot
+	multi_shot = 1
+	pilot = Shapes.pivot(self, Vector3.ZERO)
+	var suit := Shapes.mat(Color("193349"))
+	var armor := Shapes.mat(Color("f08a32"))
+	var cyan := Shapes.glow_mat(Color("45edff"), 2.2)
+	for side in [-1, 1]:
+		var hip := Shapes.pivot(pilot, Vector3(side * 0.14, 0.83, 0))
+		hip.name = "Left" if side < 0 else "Right"
+		Shapes.box(hip, Vector3(.21,.76,.23), Vector3(0,-.38,0), suit)
+		Shapes.box(hip, Vector3(.23,.16,.34), Vector3(0,-.74,-.05), armor)
+		Shapes.box(pilot, Vector3(.16,.18,.52), Vector3(.32*side,1.28,-.19), suit)
+	Shapes.box(pilot, Vector3(.51,.65,.34), Vector3.UP*1.12, armor)
+	Shapes.box(pilot, Vector3(.34,.46,.16), Vector3(0,1.14,.21), suit)
+	Shapes.sphere(pilot,.25,Vector3.UP*1.68,suit,12)
+	Shapes.box(pilot,Vector3(.4,.1,.12),Vector3(0,1.7,-.19),cyan)
+	Shapes.box(pilot,Vector3(.14,.2,.39),Vector3(.32,1.36,-.59),suit)
+	pistol = Shapes.pivot(pilot,Vector3(.32,1.36,-.8))
+	Shapes.box(pistol,Vector3(.09,.1,.08),Vector3.ZERO,cyan)
+	EventBus.player_stats_changed.emit()

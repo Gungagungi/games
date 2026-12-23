@@ -22,8 +22,8 @@ extends Node3D
 ## - `spawn_point()` : une case accessible hors du champ de la caméra.
 
 const CELL := 2.0
-const COLS := 112
-const ROWS := 64
+const COLS := 144
+const ROWS := 88
 
 ## Contenu d'une case (mêmes valeurs que la v2).
 enum { GROUND, STREET, FLOOR, WALL, BLOCK }

@@ -58,7 +58,7 @@ func follow(delta: float) -> void:
 		global_position = target.position + Vector3.UP*2.62
 		look_at(global_position+d, Vector3.UP)
 		return
-	var pivot := target.position + Vector3(0, HEIGHT, 0)
+	var pivot := target.position + Vector3(0, 2.2 if target is Mech and target.pilot else HEIGHT, 0)
 	_lateral = move_toward(_lateral, lateral_target, delta * 8.0) if delta > 0.0 else lateral_target
 	var offset := -d * DIST + right_flat() * _lateral
 	var wanted := DIST

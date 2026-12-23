@@ -2,8 +2,8 @@ shader_type spatial;
 render_mode diffuse_lambert;
 uniform sampler2D cell_map : filter_nearest;
 uniform float cell = 2.;
-uniform int cols = 112;
-uniform int rows = 64;
+uniform int cols = 144;
+uniform int rows = 88;
 global uniform float city_day;
 varying vec2 pos;
 void vertex() {

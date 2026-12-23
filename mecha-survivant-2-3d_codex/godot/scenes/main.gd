@@ -56,6 +56,8 @@ var upgrade_screen: UpgradeScreen
 var dialogue: DialogueBox
 var garage: Garage
 
+const RobotMode = preload("res://systems/robot_mode.gd")
+var challenge: RobotMode
 var kills := 0
 var hurt_vignette := 0.0
 ## Points de skin gagnés pendant cette partie (le total est dans `Progress`).
@@ -244,7 +246,7 @@ func _panel_input(event: InputEvent) -> bool:
 		if not event.pressed and event.index == _switch_finger:
 			_switch_finger = -1
 			if event.position.distance_to(center)<=24:
-				mech.die()
+				_eject()
 			return true
 	if event is InputEventMouseMotion and _switch_finger==10000 and event.position.distance_to(center)>24:
 		_switch_finger = -1
@@ -253,7 +255,7 @@ func _panel_input(event: InputEvent) -> bool:
 			_switch_finger = 10000 if event.position.distance_to(center)<=24 else -1
 		else:
 			if _switch_finger==10000 and event.position.distance_to(center)<=24:
-				mech.die()
+				_eject()
 			_switch_finger = -1
 		return true
 	return _panel_cursor and event is InputEventMouse
@@ -456,14 +458,21 @@ func _process(delta: float) -> void:
 		mech.move_dir = _read_move()
 	mech.aim_yaw = camera.yaw
 	var motion := mech.step(delta)
+	if not mech.alive:
+		return
+	if challenge:
+		challenge.tick(delta, enemies)
 	var moved := village.move_circle(Vector2(mech.position.x, mech.position.z),
-		Vector2(motion.x, motion.z), Mech.RADIUS)
+		Vector2(motion.x, motion.z), .42 if mech.pilot else Mech.RADIUS)
 	mech.position = Vector3(moved.x, 0.0, moved.y)
 	village.update_flow(moved)
 
 	if escape_ray != null:
 		var target := escape_ray.position
 		if mech.position.distance_to(target)<2.35:
+			if challenge:
+				_robot_win()
+				return
 			_finish_sequence()
 			return
 	camera.follow(delta)
@@ -486,6 +495,7 @@ func _process(delta: float) -> void:
 	if want_fire:
 		for shot in mech.fire(aim, delta):
 			var b := Bullet.new()
+			b.laser = mech.pilot != null
 			b.setup(shot[0], shot[1], mech.bullet_damage)
 			add_child(b)
 	_separate(enemies)
@@ -676,7 +686,7 @@ func _choose_view(mode: String) -> void:
 	_choosing = mode
 	_title.text = "À BORD"
 	_subtitle.text = "Choisis ta vue"
-	_body.text = "Cockpit panoramique • C pour libérer ou reprendre le curseur.\nLe bouton noir détruit immédiatement le mécha."
+	_body.text = "Cockpit panoramique • C pour libérer ou reprendre le curseur.\nBouton noir • Éjection à pied avec 20 PV et un pistolet laser."
 	_set_menu([["EXTÉRIEURE",_launch.bind(mode,false)],["COCKPIT",_launch.bind(mode,true)],
 		"|",["RETOUR",_back_to_title]])
 
@@ -727,6 +737,10 @@ func _start_game(mode := "waves") -> void:
 	mech.visible = not camera.cockpit
 	_capture_mouse()
 	match mode:
+		"robot":
+			GameState.wave = GameState.FINAL_WAVE
+			challenge = RobotMode.new(self)
+			_show_banner("DÉTRUIS LES 4 TOURS ROBOTS", 3.0)
 		"waves":
 			waves.start_wave(_start_wave)
 			_show_banner("VAGUE %d" % _start_wave, 2.0)
@@ -765,6 +779,9 @@ func _end_intro() -> void:
 ## Vide le monde de tout ce qui n'est ni le village, ni le mech, ni les
 ## systèmes : ennemis, boss, projectiles, attaques, effets, objets.
 func _clear_transients() -> void:
+	if challenge and challenge.statue:
+		challenge.statue.queue_free()
+	challenge = null
 	if escape_ray != null:
 		escape_ray.queue_free()
 		escape_ray = null
@@ -835,6 +852,8 @@ func _smoke_success(what: String) -> bool:
 ## La vague 30 est tombée avec le Robot géant mutant : son patron attend
 ## dans le niveau spécial.
 func _victory() -> void:
+	if counts_points():
+		Progress.unlock_robot()
 	_end_run()
 	AudioManager.sfx("boss_death")
 	if _smoke_success("vague %d conclue — partie gagnée" % GameState.wave):
@@ -843,8 +862,8 @@ func _victory() -> void:
 	_title.add_theme_color_override("font_color", Color(0.55, 1.0, 0.65))
 	_subtitle.text = "Les %d vagues sont tombées  ·  %d ennemis détruits  ·  +%d points" % [
 		GameState.FINAL_WAVE, kills, run_points]
-	_body.text = "Son patron, le Destructeur d'univers, t'attend dans le niveau spécial."
-	_set_menu([["AFFRONTER LE DESTRUCTEUR", _choose_view.bind("destroyer")],
+	_body.text = "Mode Robot débloqué ! Détruis les quatre tours pour lancer le défi."
+	_set_menu([["MODE ROBOT", _choose_view.bind("robot")], "|", ["AFFRONTER LE DESTRUCTEUR", _choose_view.bind("destroyer")],
 		["MENU PRINCIPAL", _back_to_title]])
 	_overlay.visible = true
 
@@ -910,14 +929,14 @@ func _on_player_died() -> void:
 	_end_run()
 	Shapes.burst(self, mech.position + Vector3(0, 2, 0), Color(1, 0.5, 0.1), 40, 12.0, 0.35, true)
 	mech.visible = false
-	_title.text = "MECH DÉTRUIT"
+	_title.text = "PILOTE À TERRE" if mech.pilot else "MECH DÉTRUIT"
 	_title.add_theme_color_override("font_color", Color(1.0, 0.4, 0.35))
 	if GameState.crystal_training:
 		_subtitle.text = "Le cristal l'emporte. Bouge davantage entre ses rayons."
 		_body.text = "+%d points" % run_points
 		_set_menu([["RECOMBATTRE", _choose_view.bind("crystal")], ["QUITTER L'ARÈNE", _back_to_title]])
 	else:
-		_subtitle.text = ("Le Destructeur d'univers l'emporte" if GameState.special_level \
+		_subtitle.text = ("Défi Robot" if challenge else "Le Destructeur d'univers l'emporte" if GameState.special_level \
 			else "Vague %d" % GameState.wave) + "  ·  %d ennemis détruits" % kills
 		_body.text = "+%d points  ·  total %d" % [run_points, Progress.points]
 		_set_menu([["REJOUER", _choose_view.bind(_mode)], ["MENU PRINCIPAL", _back_to_title]])
@@ -929,6 +948,8 @@ func _on_enemy_died(at: Vector3, col: Color, size: float) -> void:
 
 ## Points de skin : voir `Skins.POINTS`.
 func _on_enemy_killed(type_id: String, is_boss: bool) -> void:
+	if challenge and state == State.PLAYING:
+		challenge.killed(type_id)
 	if not counts_points() or state != State.PLAYING:
 		return
 	var pts := Skins.points_for(type_id, is_boss)
@@ -1233,6 +1254,8 @@ func _show_title() -> void:
 	var items: Array = [_level_picker(), "|", ["JOUER", _choose_view.bind("waves")], ["GARAGE", _open_garage], "|",
 		["LE DESTRUCTEUR D'UNIVERS", _choose_view.bind("destroyer")],
 		["PHASE 5", _choose_view.bind("destroyer_final")]]
+	if Progress.robot_unlocked:
+		items.append(["ROBOT  %d/3" % [int(Progress.feats & 1) + int((Progress.feats >> 1) & 1) + int((Progress.feats >> 2) & 1)], _choose_view.bind("robot")])
 	if Progress.crystal_unlocked:
 		items.append_array(["|", ["ENTRAÎNEMENT : LE CRISTAL", _choose_view.bind("crystal")]])
 	_set_menu(items)
@@ -1286,3 +1309,20 @@ func _version_text() -> String:
 	if FileAccess.file_exists("res://version.txt"):
 		return FileAccess.get_file_as_string("res://version.txt").strip_edges()
 	return "dev"
+
+func _eject() -> void:
+	camera.cockpit = false
+	mech.eject()
+	_capture_mouse()
+	camera.follow(0)
+	_show_banner("ÉJECTION   •   20 PV   •   PISTOLET LASER", 2.5)
+
+func _robot_win() -> void:
+	challenge.award(2)
+	_end_run()
+	camera.cockpit = false
+	_title.text = "LE SUPRÊME"
+	_subtitle.text = "4 tours et 100 robots détruits • Statue retrouvée"
+	_body.text = "Succès obtenus\n" + "   •   ".join(RobotMode.TITLES)
+	_set_menu([["REJOUER", _choose_view.bind("robot")], ["MENU PRINCIPAL", _back_to_title]])
+	_overlay.visible = true

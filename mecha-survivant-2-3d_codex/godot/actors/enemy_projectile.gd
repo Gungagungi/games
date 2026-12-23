@@ -72,9 +72,9 @@ func _process(delta: float) -> void:
 	if mech != null and mech.alive:
 		var c := mech.center()
 		var closest := Geometry3D.get_closest_point_to_segment(c, from, to)
-		var reach := radius + Mech.RADIUS
+		var reach := radius + (.42 if mech.pilot else Mech.RADIUS)
 		# Le mech est une capsule : on mesure à plat, et la hauteur à part.
-		if Vector2(closest.x - c.x, closest.z - c.z).length() < reach and closest.y < Mech.HEIGHT + radius:
+		if Vector2(closest.x - c.x, closest.z - c.z).length() < reach and closest.y < (1.93 if mech.pilot else Mech.HEIGHT) + radius:
 			_hit(mech)
 			return
 	if life <= 0.0 or (wall_grace <= 0.0 and Village.current != null and Village.current.segment_hit(from, to, 0.35) != null):

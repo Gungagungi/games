@@ -22,6 +22,8 @@ func reset() -> void:
 func draw_choices(player: Mech, count: int = 3) -> Array[Dictionary]:
 	var pool: Array[Dictionary] = []
 	for up in ALL:
+		if player.pilot and up["id"] in ["maxhp", "shield", "multishot"]:
+			continue
 		if up["id"] == "aoe" and player.aoe_unlocked:
 			continue
 		pool.append(up)

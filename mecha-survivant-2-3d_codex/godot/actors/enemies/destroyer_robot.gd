@@ -24,6 +24,14 @@ func _build_body() -> void:
 	height = 2.0 * s
 	_body.scale = Vector3.ONE * s
 	_arm = build_robot(self, _body)
+	if type_id == "tower":
+		var wall := skin(Color("263754"))
+		var windows := Shapes.glow_mat(Color("ff9238"),2)
+		Shapes.box(_body,Vector3(1.15,1.25,.78),Vector3(0,1.85,.13),wall)
+		for row in 5:
+			for col in 4:
+				Shapes.box(_body,Vector3(.16,.09,.8),Vector3(col*.26-.39,1.55+row*.19,.13),windows)
+		height = 2.5*s
 
 ## Caisse boulonnée sur deux jambes courtes, œil-visière jaune, antenne, bras
 ## lanceur à droite (renvoyé, pour l'animer). Mesures pour 2 m de haut.

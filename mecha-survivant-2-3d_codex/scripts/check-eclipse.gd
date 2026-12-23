@@ -41,7 +41,8 @@ func _initialize():
 	g._panel_input(mouse)
 	mouse.pressed = false
 	g._panel_input(mouse)
-	assert(not g.mech.alive and g.state == g.State.OVER)
+	assert(g.mech.alive and g.mech.pilot and g.mech.hp == 20 and not g.camera.cockpit)
+	assert(g.mech.fire(g.mech.position+Vector3.FORWARD*10,.016).size()==1)
 	g._back_to_title()
 	await process_frame
 	g._launch("waves",true)
@@ -51,7 +52,8 @@ func _initialize():
 	g._panel_input(touch)
 	touch.pressed = false
 	g._panel_input(touch)
-	assert(not g.mech.alive and g.state==g.State.OVER)
+	assert(g.mech.alive and g.mech.pilot and g.mech.hp == 20 and not g.camera.cockpit)
+	assert(g.mech.fire(g.mech.position+Vector3.FORWARD*10,.016).size()==1)
 	print("OK cockpit souris et tactile")
 	g._back_to_title()
 	await process_frame
@@ -152,6 +154,30 @@ func _initialize():
 		assert(load("res://assets/sfx/victoire.wav").get_length()>3.0)
 		print("OK ",mode," victoire et progression")
 		await process_frame
+	g._victory()
+	assert(progress.robot_unlocked)
+	g._launch("robot",false)
+	await process_frame
+	assert(get_nodes_in_group("enemies").size()==4 and not g.mech.pilot)
+	for bot in get_nodes_in_group("enemies"):
+		bot.die()
+	await process_frame
+	assert(progress.feats==1)
+	for i in 100:
+		g.challenge.tick(1.0,get_nodes_in_group("enemies"))
+		get_nodes_in_group("enemies").back().die()
+		await process_frame
+	assert(progress.feats==3 and g.challenge.statue)
+	g.mech.position = g.challenge.statue.position
+	g._process(.016)
+	assert(g.escape_ray)
+	g.mech.position = g.escape_ray.position
+	g._process(.016)
+	assert(g.state==g.State.OVER and progress.feats==7)
+	var saved = ConfigFile.new()
+	assert(saved.load("user://progression.cfg")==OK and saved.get_value("eclipse","feats")==7)
+	g._back_to_title()
+	print("OK mode Robot et trois succès")
 	for player in root.get_node("AudioManager").get_children():
 		player.stop()
 		player.stream = null

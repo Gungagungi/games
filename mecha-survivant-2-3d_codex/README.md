@@ -31,7 +31,7 @@ Les scénarios de vérification se lancent avec `./scripts/check.sh`.
 
 ## Piloter dans Éclipse
 
-Au lancement, choisissez la vue extérieure ou le cockpit panoramique. Les deux conservent le même champ de vision. Dans le cockpit, **C** libère ou reprend le pointeur. Le bouton noir fait exploser le mécha et met fin à la partie. Les autres boutons sont décoratifs. Sur écran tactile, touchez directement le bouton noir pour l’activer.
+Au lancement, choisissez la vue extérieure ou le cockpit panoramique. Les deux conservent le même champ de vision. Dans le cockpit, **C** libère ou reprend le pointeur. Le bouton noir éjecte le pilote. La partie continue à pied avec 20 PV et un pistolet laser. Les autres boutons sont décoratifs. Sur écran tactile, touchez directement le bouton noir pour l’activer.
 
 ![Cockpit dans Chromium](apercus/cockpit.png)
 
@@ -42,3 +42,13 @@ Lorsque le Destructeur perd sa dernière barre, suivez la flèche et la distance
 La réplique de victoire est générée localement avec [Piper et le modèle français Siwis medium](https://huggingface.co/rhasspy/piper-voices/blob/main/fr/fr_FR/siwis/medium/MODEL_CARD), à partir du [corpus SIWIS](https://datashare.is.ed.ac.uk/handle/10283/2353) sous [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Le jeu lit directement le fichier WAV inclus.
 
 Sous Linux, `./scripts/check-eclipse.sh` vérifie les commandes, les collisions, les deux charges, les deux fins et la sauvegarde dans un dossier temporaire.
+
+## Mode Robot
+
+La ville mesure désormais 288 × 176 m. Après la victoire sur le Robot géant mutant de la vague 30, choisissez **Mode Robot** sur l’écran de victoire ou **Robot** au menu principal.
+
+- **Le Grand 1** — Détruisez les quatre tours robots sur les avenues.
+- **La guerre des robots** — Détruisez 100 robots dans la même partie.
+- **Le Suprême** — Approchez-vous de la statue de votre mécha en diamant, puis rejoignez le rayon jaune.
+
+Les succès restent enregistrés. Chaque nouvelle tentative reprend aux quatre tours.

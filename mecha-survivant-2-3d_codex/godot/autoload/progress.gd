@@ -16,6 +16,8 @@ signal skin_unlocked(index: int)
 const PATH := "user://progression.cfg"
 const AUTOSAVE := 20.0
 
+var robot_unlocked := false
+var feats := 0
 var points := 0
 var skin := 0
 var crystal_unlocked := false
@@ -26,6 +28,8 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var cfg := ConfigFile.new()
 	if cfg.load(PATH) == OK:
+		robot_unlocked = bool(cfg.get_value("eclipse", "robot", false))
+		feats = int(cfg.get_value("eclipse", "feats", 0))
 		points = maxi(0, int(cfg.get_value("progression", "points", 0)))
 		crystal_unlocked = bool(cfg.get_value("progression", "cristal", false))
 		skin = clampi(int(cfg.get_value("progression", "skin", 0)), 0, Skins.count() - 1)
@@ -67,6 +71,8 @@ func save() -> void:
 		return
 	var cfg := ConfigFile.new()
 	cfg.load(PATH)
+	cfg.set_value("eclipse", "robot", robot_unlocked)
+	cfg.set_value("eclipse", "feats", feats)
 	cfg.set_value("progression", "points", points)
 	# `?skin=N` peut équiper un skin verrouillé pour une capture : jamais écrit.
 	cfg.set_value("progression", "skin", skin if Skins.is_unlocked(skin, points) else 0)
@@ -76,3 +82,9 @@ func save() -> void:
 		push_warning("progression non enregistrée (%s)" % error_string(err))
 		return
 	_dirty = false
+
+func unlock_robot(feat := 0) -> void:
+	robot_unlocked = true
+	feats |= feat
+	_dirty = true
+	save()
