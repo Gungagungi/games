@@ -45,6 +45,34 @@ let audio;
 let master;
 let ambience;
 const soundBuffers = new Map();
+const music = new Audio();
+music.loop = true;
+let musicTrack;
+let musicEnabled = false;
+
+function syncMusic() {
+  if (!musicEnabled) return;
+  const track = state === "menu" ? "menu" :
+    state === "playing" || state === "descending" ? level.id : null;
+  if (muted || document.hidden || !track) {
+    music.pause();
+    return;
+  }
+  if (track !== musicTrack) {
+    musicTrack = track;
+    music.src = `sounds/music-${track}.mp3`;
+  }
+  if (music.paused) music.play().catch(() => {});
+}
+
+function enableMusic(event) {
+  if (!event.isTrusted || !music.paused) return;
+  musicEnabled = true;
+  syncMusic();
+}
+document.addEventListener("click", enableMusic);
+document.addEventListener("keydown", enableMusic);
+document.addEventListener("visibilitychange", syncMusic);
 
 async function loadSound(kind) {
   const response = await fetch(`sounds/${kind}.wav`);
@@ -166,6 +194,7 @@ function syncSound() {
   soundButton.textContent = muted ? "Son coupé" : "Son activé";
   soundButton.setAttribute("aria-pressed", String(muted));
   if (master) master.gain.value = muted ? 0 : .25;
+  syncMusic();
 }
 syncSound();
 soundButton.addEventListener("click", () => {
@@ -239,6 +268,7 @@ function viewState(next) {
   $("#menu").hidden = next !== "menu";
   $("#hud").hidden = !["playing", "pause"].includes(next);
   $("#touch").hidden = next !== "playing" || !touchQuery.matches;
+  syncMusic();
 }
 touchQuery.addEventListener("change", () => viewState(state));
 
