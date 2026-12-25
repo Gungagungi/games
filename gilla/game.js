@@ -45,6 +45,16 @@ let audio;
 let master;
 let ambience;
 const soundBuffers = new Map();
+const roar = new Audio("sounds/roar.wav");
+roar.preload = "auto";
+roar.volume = .25;
+
+function playRoar() {
+  if (muted) return;
+  roar.currentTime = 0;
+  roar.play().catch(() => {});
+}
+
 const music = new Audio();
 music.loop = true;
 let musicTrack;
@@ -194,6 +204,7 @@ function syncSound() {
   soundButton.textContent = muted ? "Son coupé" : "Son activé";
   soundButton.setAttribute("aria-pressed", String(muted));
   if (master) master.gain.value = muted ? 0 : .25;
+  roar.muted = muted;
   syncMusic();
 }
 syncSound();
@@ -569,11 +580,6 @@ function shopPanel(item) {
   showPanel("Le comptoir", "Distributeur de la mine", shop, [["Reprendre", resume]]);
 }
 
-function itemCount(type) {
-  const items = level.objects.filter(item => item.type === type);
-  return items.filter(item => item.open).length;
-}
-
 function facing(item) {
   const d = distance(player, item);
   if (d < .5) return true;
@@ -608,21 +614,15 @@ function interact(item) {
     shopPanel(item);
     break;
   case "button": {
-    if (itemCount("glass") < 2) {
-      tell("Il reste une vitre à briser avant d’ouvrir les portes.");
-      break;
+    for (const control of level.objects) {
+      if ((control.type === "door" && control.number === item.door) ||
+          (control.type === "button" && control.door === item.door)) control.open = true;
     }
-    const door = level.objects.find(door => door.type === "door" && door.number === item.door);
-    door.open = item.open = true;
     effect("button");
     tell(`Porte ${item.door} ouverte.`);
     break;
   }
   case "lift":
-    if (itemCount("door") < 3) {
-      tell("Ouvrez les trois portes pour réactiver l’ascenseur.");
-      break;
-    }
     effect("button");
     descend("mine", touchQuery.matches ? "Maintenez ↓ pour plonger et ↑ pour remonter." :
       "Maintenez ⇧ pour plonger et Espace pour remonter.");
@@ -667,7 +667,7 @@ function breakGlass(item) {
   item.open = true;
   addParticles(item.x,item.y+1.55,item.z,27,[.48,.76,.85]);
   effect("glass");
-  tell(itemCount("glass") === 2 ? "Avancez vers le hall pour rejoindre les trois portes." : "Longez la passerelle et traversez l’autre vitre en courant.");
+  tell("Traversez la passerelle puis descendez dans le hall.");
 }
 
 function action() {
@@ -675,7 +675,7 @@ function action() {
   if (round.role === "griner") {
     if (time < round.screamAt) return;
     round.screamAt = time + 7;
-    effect("scream");
+    playRoar();
     let stunned = 0;
     for (const actor of level.actors) {
       if (actor.active && distance(actor, player) < 12 && clearLine(player, actor)) {
@@ -1037,7 +1037,7 @@ function chooseMonster() {
   round.chaseAt = time + TRANSFORMATION;
   round.role = chosen !== player ? "explorer" : "griner";
   round.hunter = chosen;
-  effect("scream");
+  playRoar();
   if (chosen !== player) {
     Object.assign(chosen, CREATURES.griner, {type:"griner", scale:CREATURES.bot.scale});
     chosen.label.className = "griner";
@@ -1046,7 +1046,7 @@ function chooseMonster() {
     chosen.labelSize = null;
     tell(chosen.nickname + " se transforme en Griner ! Survivez 3 minutes.",5);
   } else {
-    tell("Vous êtes le Griner ! F pour hurler · " + (touchQuery.matches ? "E" : "X ou clic gauche") + " pour dévorer.",6);
+    tell("Vous êtes le Griner ! F pour rugir · " + (touchQuery.matches ? "E" : "X ou clic gauche") + " pour dévorer.",6);
   }
 }
 
@@ -1152,7 +1152,7 @@ function die(actor) {
   death = {actor, hat:round.hat, x:player.x, z:player.z, started: performance.now(), color:PALETTE[colorIndex][1]};
   if (actor && actor.type !== "baby") {
     const attacks = actor.type === "miner" ? ["bite","scream","pick"] : ["bite","scream"];
-    death.attack = attacks[Math.floor(Math.random()*attacks.length)];
+    death.attack = actor.type === "spider" ? "cocoon" : attacks[Math.floor(Math.random()*attacks.length)];
     effect("step");
   } else effect(actor ? "scream" : "fall");
   deathFrame = actor ? 0 : undefined;
@@ -1162,7 +1162,7 @@ function die(actor) {
 }
 
 function updateDeath(now) {
-  const duration = death.attack ? 1550 : death.actor ? 740 : 900;
+  const duration = death.attack === "cocoon" ? 2800 : death.attack ? 1550 : death.actor ? 740 : 900;
   const elapsed = now - death.started;
   if (elapsed < duration) {
     const flash = $("#flash");
@@ -1170,9 +1170,10 @@ function updateDeath(now) {
     flash.style.background = death.actor ? "#570902" : "#000";
     flash.style.opacity = death.actor ? String(.56 * (1-jolt)) : String(clamp(2*jolt,.05,1));
     if (death.attack) {
-      const impact = death.attack === "scream" ? .39 : .72;
+      const impact = death.attack === "scream" ? .39 : death.attack === "cocoon" ? .84 : .72;
       if (!death.hit && jolt >= impact) {
-        effect(death.attack);
+        if (death.actor.type === "griner" && death.attack === "scream") playRoar();
+        else effect(death.attack === "cocoon" ? "bite" : death.attack);
         death.hit = true;
       }
       flash.style.background = death.attack === "bite" ? "#100000" : "#570902";
@@ -1187,7 +1188,8 @@ function updateDeath(now) {
     finish(false, death.actor ? `${death.actor.name} vous a attrapé.` : "Vous avez été éliminé.");
   } else {
     corpse = {...death, until:time+27};
-    if (tileAt(level,corpse.x,corpse.z) === "!") {
+    if (death.attack === "cocoon") corpse = null;
+    if (corpse && tileAt(level,corpse.x,corpse.z) === "!") {
       // Le corps reste visible au bord du gouffre.
       Object.assign(corpse,player.lastGround);
     }
@@ -1201,7 +1203,7 @@ function updateDeath(now) {
     if (level.id === "mine") round.mineStage = 0;
     spawn();
     viewState("playing");
-    const cause = {bite:"vous a dévoré",scream:"vous a hurlé dessus",pick:"vous a donné un coup de pioche"};
+    const cause = {cocoon:"vous a enroulé dans un cocon et vous a dévoré",bite:"vous a dévoré",scream:death.actor?.type === "griner" ? "a rugi devant vous" : "vous a hurlé dessus",pick:"vous a donné un coup de pioche"};
     tell(death.actor ? `${death.actor.name} ${cause[death.attack] ?? "vous a attrapé"}. Retour au début de la zone.` : "Retour au début de la zone.", 5);
   }
   death = null;
@@ -1226,14 +1228,10 @@ function objective() {
     ? `Dévorez les survivants · ${round.caught} / ${round.total}`
     : `Échappez au Griner · Alliés · ${round.total-1-round.caught} / ${round.total-1}`;
   if (level.id === "prison") {
-    const glass = itemCount("glass"), doors = itemCount("door");
-    if (glass < 2) {
-      if (!floorAt(level,player.x,player.z)) return `Reprenez l’escalier au centre du hall · Vitres ${glass} / 2`;
-      if (glass === 1 && player.x >= 10*TILE) return "Longez la passerelle vers l’autre vitre · 1 / 2";
-      return `Brisez les vitres en courant · ${glass} / 2`;
-    }
-    if (floorAt(level,player.x,player.z)) return "Avancez jusqu’au bord de la passerelle pour descendre";
-    if (doors < 3) return `Ouvrez les portes métalliques · ${doors} / 3`;
+    if (player.x < 9.5*TILE) return "Traversez l’une des deux vitres en courant";
+    if (player.x < 19.5*TILE) return floorAt(level,player.x,player.z)
+      ? "Descendez de la passerelle vers le hall"
+      : "Choisissez une porte métallique pour rejoindre l’ascenseur";
     return "Prenez l’ascenseur vers la mine";
   }
   if (level.id === "mine") return round.mineStage === 2 ? "Repérez le trou au fond de la grotte" :
@@ -1265,8 +1263,8 @@ function updateHud(target) {
   $('[data-key="KeyE"]').hidden = !monster && round.mode === "versus";
   $("#swatch").style.background = monster ? "#97938f" : PALETTE[colorIndex][1];
   $("#stamina").style.transform = `scaleX(${monster ? 1-clamp((round.screamAt-time)/7,0,1) : player.stamina})`;
-  setText("#meter-label", monster ? "CRI" : "ENDURANCE");
-  const hint = monster ? "<kbd>F</kbd> Crier" : "<kbd>F</kbd> Dynamite";
+  setText("#meter-label", monster ? "RUGISSEMENT" : "ENDURANCE");
+  const hint = monster ? "<kbd>F</kbd> Rugir" : "<kbd>F</kbd> Dynamite";
   if ($("#action-hint").innerHTML !== hint) $("#action-hint").innerHTML = hint;
   $("#action-hint").hidden = !monster && round.mode === "versus";
 }
@@ -1325,7 +1323,9 @@ function draw() {
     camera.pitch = 0;
     const t = deathFrame;
     const grab = clamp(t/.38,0,1);
-    const bite = death.attack === "bite" ? clamp((t-.48)/.26,0,1) : 0;
+    const cocoon = death.attack === "cocoon";
+    const bite = death.attack === "bite" ? clamp((t-.48)/.26,0,1) :
+      cocoon ? clamp((t-.72)/.18,0,1) : 0;
     const shake = death.attack === "scream" && t>.39 ? .026*Math.sin(t*92) : 0;
     if (!reducedMotion.matches) camera.pitch = shake;
     const zoom = actor.scale*(reducedMotion.matches ? 1.15 : death.attack === "pick"
@@ -1334,6 +1334,10 @@ function draw() {
     camera.z = actor.z-Math.cos(angle)*zoom;
     const lift = death.attack === "pick" ? .32*grab*(1-clamp((t-.52)/.2,0,1)) : 0;
     camera.y = (actor.y ?? 0)+(headHeight(actor.type)-.1-.33*(1-grab)+lift)*actor.scale;
+    if (cocoon) {
+      if (!reducedMotion.matches) camera.roll = .48*Math.sin(clamp((t-.12)/.58,0,1)*2*Math.PI);
+      cocoonModel(attacker,camera,clamp((t-.12)/.58,0,1));
+    }
   }
   if (level.waterSurface) {
     const {plane} = mesh(glass);
