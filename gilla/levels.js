@@ -4,7 +4,7 @@ const TILE = 3;
 const HITS_TO_KILL = 3;
 const DECK = 2.2;
 const STAIR_STEPS = 10;
-const WATER_SURFACE = -.24;
+const WATER_SURFACE = 0;
 const WATER_FLOOR = -6.2;
 const TUNNEL_ROOF = -1.65;
 // Les galeries occupent deux rangées contiguës et suivent l’axe X.

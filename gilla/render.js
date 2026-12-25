@@ -61,12 +61,21 @@ void main() {
     color *= .94 + .05*sin(dot(grain,vec3(3.1,1.2,1.4))) + .06*noise(floor(grain*19.1));
     color *= .76 + .24*smoothstep(.0,1.4,p.y);
   }
-  if (vMaterial > 1.5 && vMaterial < 2.5 || vMaterial > 7.5 && vMaterial < 8.5) {
+  if (vMaterial > 7.5 && vMaterial < 8.5) {
+    // Les reflets restent lisibles même loin de la lampe du joueur.
+    float wave = sin(p.x*3.1 + p.z*1.6 + sin(p.z*2.7-uTime*1.5) + uTime*2.1);
+    float crest = smoothstep(.70, .99, wave);
+    float grazing = pow(1.0-abs(normalize(vView).y), 3.0);
+    vec3 surface = mix(vColor, vec3(.38,.85,.89), crest*.60 + grazing*.22);
+    float haze = smoothstep(12.0, uRange, d);
+    gl_FragColor = vec4(mix(surface,uFog,haze), .24 + .16*crest + .12*grazing);
+    return;
+  }
+  if (vMaterial > 1.5 && vMaterial < 2.5) {
     float wave = sin(5.5 * p.z + sin(p.x * 2.6 + uTime * 2.0)) + sin(9.0 * p.x + p.z * 3.0 - uTime * 3.0);
     float ripple = sin(p.x*12.0+wave+uTime*2.0);
     color += vec3(.14,.26,.29)*smoothstep(.88,1.0,ripple)*smoothstep(.2,1.7,wave);
     color += vec3(.035, .066, .078) * pow(max(0.0, wave * .5), 4.0);
-    if (vMaterial > 7.5) alpha = .09 + .12*smoothstep(.72,1.0,ripple);
   }
   if (vMaterial > 3.5 && vMaterial < 4.5) {
     float stain = noise(floor(p * vec3(6.0, 1.1, 6.0)));
