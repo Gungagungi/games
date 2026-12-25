@@ -270,7 +270,7 @@ function controls() {
     <dt>Souris</dt><dd>Regarder (cliquer dans le jeu ou glisser)</dd>
     <dt><kbd>⇧</kbd> <kbd>Espace</kbd></dt><dd>Courir et sauter</dd>
     <dt><kbd>Espace</kbd> <kbd>⇧</kbd></dt><dd>Dans l’eau, maintenez pour remonter ou plonger</dd>
-    <dt><kbd>E</kbd></dt><dd>Interagir</dd>
+    <dt><kbd>E</kbd></dt><dd>Interagir ou miner un cristal avec une pioche équipée</dd>
     <dt><kbd>X</kbd> ou clic gauche</dt><dd>Dévorer un PNJ à portée en Griner</dd>
     <dt><kbd>F</kbd></dt><dd>Lancer la dynamite ou hurler pour figer les PNJ</dd>
     <dt><kbd>Échap</kbd></dt><dd>Mettre en pause</dd></dl>
@@ -547,7 +547,7 @@ function shopPanel(item) {
     <g fill="#382928" stroke="#efcd9b" stroke-width="5" stroke-dasharray="5 3">
     <circle cx="20" cy="30" r="10"/><circle cx="40" cy="30" r="10"/></g></svg>
     <div class="balance" aria-live="polite"></div><div class="shelf"></div>
-    <small>+4 jetons par nouveau stand · Dynamite de secours disponible au comptoir · Accessoires et pioches décoratifs</small>`;
+    <small>+4 jetons par nouveau stand · Dynamite de secours disponible au comptoir · Équipez une pioche pour miner les cristaux au sol</small>`;
   const shelf = shop.querySelector(".shelf");
   function refresh() {
     shop.querySelector(".balance").textContent = `${round.tokens} jetons · Dynamite × ${round.dynamite}`;
@@ -593,7 +593,7 @@ function facing(item) {
 
 const interactText = {
   palette: "Choisir sa couleur", shop: "Ouvrir le comptoir", button: "Appuyer sur le bouton rouge",
-  lift: "Prendre l’ascenseur", hole: "Sauter dans le trou", bot: "Dévorer le survivant"
+  crystal: "Miner le cristal", lift: "Prendre l’ascenseur", hole: "Sauter dans le trou", bot: "Dévorer le survivant"
 };
 
 function nearby() {
@@ -604,8 +604,15 @@ function nearby() {
       .sort((a,b) => distance(player,a) - distance(player,b))[0];
   }
   if (round.mode === "versus") return;
-  return level.objects.filter(item => interactText[item.type] && !item.open && !item.used &&
+  return level.objects.filter(item => item.type !== "crystal" && interactText[item.type] && !item.open && !item.used &&
     distance(player,item) < (item.type === "button" ? 2.2 : 2.5) && facing(item))
+    .sort((a,b) => distance(player,a) - distance(player,b))[0] ?? nearbyCrystal();
+}
+
+function nearbyCrystal() {
+  if (level.id !== "mine") return;
+  return level.objects.filter(item => item.type === "crystal" && item.mount === "ground" && !item.open &&
+    Math.hypot(distance(player,item),player.height) < 3.4 && facing(item) && clearLine(player,item))
     .sort((a,b) => distance(player,a) - distance(player,b))[0];
 }
 
@@ -615,6 +622,21 @@ function interact(item) {
   case "palette":
     palettePanel();
     break;
+  case "crystal": {
+    if (item.open) break;
+    if (!round.pick) {
+      tell("Achetez et équipez une pioche au comptoir.");
+      break;
+    }
+    const reward = round.pick === "gold" ? 3 : 2;
+    item.open = true;
+    round.tokens += reward;
+    round.minedAt = time;
+    addParticles(item.x,item.scale*.55,item.z,24,item.color);
+    effect("pick");
+    tell(`+${reward} jetons · ${round.tokens} au total`);
+    break;
+  }
   case "shop":
     shopPanel(item);
     break;
@@ -1001,7 +1023,13 @@ function moveSpider(actor, target, dt) {
   }
 }
 
-function creatureSound(actor) {
+function creatureSound(actor, dt) {
+  if (actor.type === "angel") {
+    if (!actor.moving) return;
+    actor.wingPhase = (actor.wingPhase ?? ANGEL_FLAP_PERIOD) + dt;
+    if (actor.wingPhase < ANGEL_FLAP_PERIOD) return;
+    actor.wingPhase = 0;
+  }
   const gap = Math.hypot(distance(actor,player),(actor.y ?? 0)-player.height);
   const reaches = {spider:25,angel:20,miner:29,griner:23,baby:15,ape:19,mannequin:16};
   const reach = reaches[actor.type];
@@ -1014,8 +1042,7 @@ function creatureSound(actor) {
     actor.click = !actor.click;
     actor.soundAt = time+(actor.click ? .11 : .27);
   } else if (actor.type === "angel") {
-    if (actor.moving) effect("wings",gain,pan);
-    actor.soundAt = time+(actor.moving ? .70 : .19);
+    effect("wings",gain,pan);
   } else if (actor.type === "miner" && actor.moving && !actor.growled) {
     effect("scrape",gain,pan);
     actor.growled = Math.random() < .24;
@@ -1136,7 +1163,7 @@ function updateActors(dt) {
       moveActor(actor,target,actor.speed * (round.mode === "versus" ? 1.41 : 1),dt);
     }
     actor.moving = distance(actor,before) > .001 || actor.y !== before.y;
-    creatureSound(actor);
+    creatureSound(actor,dt);
     const withinHeight = round.mode === "versus" ? Math.abs((actor.y ?? 0)-player.height)<.6 :
       (actor.y ?? 0) <= .1 && player.height < .6;
     if (alerted && gap < (actor.type === "baby" ? .75 : 1.02) && withinHeight &&
@@ -1253,7 +1280,8 @@ function updateHud(target) {
   setText("#stock", round.mode === "versus" ? timer : `Dynamite × ${round.dynamite}`);
   setText("#notice", time < messageUntil ? message : "");
   const key = target?.type === "bot" && !touchQuery.matches ? "X" : "E";
-  setText("#prompt", target ? `${key} · ${interactText[target.type]}` : "");
+  const interaction = target?.type === "crystal" && !round.pick ? "Une pioche est nécessaire" : interactText[target?.type];
+  setText("#prompt", target ? `${key} · ${interaction}` : "");
   const monster = round.role === "griner";
   const rise = $('[data-key="Space"]');
   const dive = $('[data-key="ShiftLeft"]');
@@ -1351,7 +1379,7 @@ function draw() {
   }
   const mapDistance = level.range + 5;
   for (const item of level.objects) {
-    if (distance(camera,item) < mapDistance) objectModel(vertices,glass,item,time);
+    if (!(item.type === "crystal" && item.open) && distance(camera,item) < mapDistance) objectModel(vertices,glass,item,time);
   }
   if (round.mode === "versus") {
     const placed = [];
@@ -1399,8 +1427,10 @@ function draw() {
       const swing = side*player.swing;
       const aspect = Math.min(1,canvas.width/canvas.height);
       const x = side*(.645*aspect-.18*bite-(swimming ? .12 : .04)*swing);
-      const y = -.532*aspect+(swimming ? .096 : .045)*swing+.16*bite;
-      const z = .79+(swimming ? .26 : .10)*swing;
+      const mining = side === 1 && round.pick && !reducedMotion.matches
+        ? Math.sin(Math.PI*clamp((time-(round.minedAt ?? -1))/.28,0,1)) : 0;
+      const y = -.532*aspect+.18*mining+(swimming ? .096 : .045)*swing+.16*bite;
+      const z = .79+.22*mining+(swimming ? .26 : .10)*swing;
       const elbow = [side*.715*aspect,-.235*aspect,.59];
       const wrist = [x,y+.084,z-.049];
       const sleeve = tone(color,.83);
