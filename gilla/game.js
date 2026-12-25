@@ -703,8 +703,9 @@ function blastLine(from,to) {
     const t = step/steps;
     const x = from.x+(to.x-from.x)*t, z = from.z+(to.z-from.z)*t;
     const y = from.y+(to.y-from.y)*t;
+    const bore = tunnelBounds(level,x,z);
     if (blocked(level,x,z,.05) || y < floorAt(level,x,z)-.06 ||
-        (tileAt(level,x,z) === "u" && y > TUNNEL_ROOF)) return false;
+        (y < bore.bottom || y > bore.top)) return false;
   }
   return true;
 }
@@ -724,8 +725,9 @@ function updateEffects(dt) {
       charge.vz *= -.24;
     }
     charge.vy -= 9*dt;
-    const ground = floorAt(level,charge.x,charge.z)+.12;
-    const roof = isTunnel(level,charge.x,charge.z,.12) ? TUNNEL_ROOF-.09 : level.height-.12;
+    const bore = tunnelBounds(level,charge.x,charge.z,.12);
+    const ground = Math.max(bore.bottom,floorAt(level,charge.x,charge.z))+.12;
+    const roof = Math.min(bore.top-.09,level.height-.12);
     charge.y = clamp(charge.y+charge.vy*dt,ground,roof);
     if (charge.y === roof && charge.vy > 0) charge.vy = 0;
     if (charge.y === ground) {
@@ -788,10 +790,11 @@ function walk(dt) {
   player.stamina = clamp(player.stamina + dt*(sprint ? -.22 : .32),0,1);
   const floor = floorAt(level,player.x,player.z);
   if (swimming) {
-    const ceiling = isTunnel(level,player.x,player.z) ? TUNNEL_ROOF-1.80 : -.15;
+    const bore = tunnelBounds(level,player.x,player.z,.28);
+    const ceiling = Math.min(bore.top-1.80,-.15);
     const rise = Number(keys.has("Space")) - Number(dive);
     const drift = player.height < -1.9 && forward > .01 ? Math.sin(player.pitch)*forward*1.6 : 0;
-    player.height = clamp(player.height + (rise ? rise*3.1 : drift)*dt,floor,ceiling);
+    player.height = clamp(player.height + (rise ? rise*3.1 : drift)*dt,Math.max(floor,bore.bottom),ceiling);
     player.velocity = 0;
   }
   if (taps.has("Space") && player.height === floor && !swimming && round.role !== "griner") player.velocity = 4.65;
@@ -824,7 +827,8 @@ function walk(dt) {
       const inWater = waterAt(level,player.x,player.z);
       const entersWater = isWater(nextTile);
       if (level.id === "mine") {
-        if (isTunnel(level,x,z) && player.height+1.80 > TUNNEL_ROOF+.001) return;
+        const bore = tunnelBounds(level,x,z,.28);
+        if (player.height+1.80 > bore.top+.001 || player.height < bore.bottom-.001) return;
         if (inWater && !entersWater && player.height < -.42) return;
         if (inWater && !entersWater) player.height = next;
         if (!inWater && entersWater) {

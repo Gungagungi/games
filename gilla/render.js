@@ -64,7 +64,7 @@ void main() {
     float ripple = sin(p.x*12.0+wave+uTime*2.0);
     color += vec3(.14,.26,.29)*smoothstep(.88,1.0,ripple)*smoothstep(.2,1.7,wave);
     color += vec3(.035, .066, .078) * pow(max(0.0, wave * .5), 4.0);
-    if (vMaterial > 7.5) alpha = .31 + .19*smoothstep(.72,1.0,ripple);
+    if (vMaterial > 7.5) alpha = .09 + .12*smoothstep(.72,1.0,ripple);
   }
   if (vMaterial > 3.5 && vMaterial < 4.5) {
     float stain = noise(floor(p * vec3(6.0, 1.1, 6.0)));
@@ -134,7 +134,7 @@ void main() {
     float caustic = pow(max(0.0,(wave+waves)*.5),4.0);
     vec3 waterFog = vec3(.025,.19,.23);
     lit = mix(lit*vec3(.44,.94,1.08) + caustic*vec3(.025,.13,.16),waterFog,
-      1.0-exp(-d*.085));
+      1.0-exp(-d*.045));
   }
   gl_FragColor = vec4(lit, alpha);
 }`;
@@ -456,8 +456,29 @@ function mapGeometry(level, left, top, right, bottom) {
     if (mine) {
       const water = isWater(tile);
       if (water) plane(x,WATER_FLOOR,z,TILE,TILE,[.18,.27,.25],1);
-      const roof = tile === "u" ? TUNNEL_ROOF : level.height;
-      rockCeiling(face,x,z,roof,tone(wall,variation));
+      if (tile === "u") {
+        const axis = tunnelAxis(level,col,row);
+        const side = Math.sign(z-axis);
+        const ends = [-1,1].filter(dx => level.cells[row][col+dx] === "~");
+        for (let i=0; i<=12; i++) {
+          const offset = j => j > 12 ? TILE : tunnelRadius*Math.sin(j*Math.PI/24);
+          const a = offset(i), b = offset(i+1);
+          for (const sign of [-1,1]) {
+            const za = axis+side*a, zb = axis+side*b;
+            const ya = tunnelMiddle+sign*tunnelSpan(a), yb = tunnelMiddle+sign*tunnelSpan(b);
+            if (i<12) {
+              const angle = (i+.5)*Math.PI/24;
+              face([[x-TILE/2,ya,za],[x+TILE/2,ya,za],[x+TILE/2,yb,zb],[x-TILE/2,yb,zb]],
+                tone(wall,variation),[0,-sign*Math.cos(angle),-side*Math.sin(angle)],9);
+            }
+            for (const dx of ends) {
+              const edge = x+dx*TILE/2, limit = sign>0 ? level.height+1 : WATER_FLOOR;
+              face([[edge,ya,za],[edge,yb,zb],[edge,limit,zb],[edge,limit,za]],
+                tone(wall,variation),[dx,0,0],9);
+            }
+          }
+        }
+      } else rockCeiling(face,x,z,level.height,tone(wall,variation));
       for (const [dx,dz] of cardinalDirections) {
         const neighbor = level.cells[row+dz]?.[col+dx];
         if (!water && isWater(neighbor)) {
@@ -470,9 +491,6 @@ function mapGeometry(level, left, top, right, bottom) {
           if (dx && row%2 === 0) {
             gem(edgeX+dx*.13,-.41,edgeZ,.22,.38,.32,[.14,.72,.74],row,3);
           }
-        }
-        if (tile === "u" && neighbor === "~") {
-          rockWall(face,x,z,dx,dz,TUNNEL_ROOF+.38,level.height+1,wall);
         }
       }
     } else {
@@ -881,23 +899,6 @@ function characterModel(out, actor, time) {
   for (const side of [-1,1]) {
     const stride = Math.sin(time*8 + side*1.6 + actor.home.z) * .17;
     if (spider) {
-      const leg = [.31,.23,.19];
-      const contact = -(actor.surface?.gap ?? (spiderOnCeiling(actor) ? .10 : 0))/actor.scale;
-      // Quatre paires de pattes, alternées à chaque foulée.
-      for (const [i,[rootZ,footZ,span]] of [[.28,1.17,1.21],[.04,.49,1.59],
-        [-.24,-.51,1.65],[-.50,-1.47,1.29]].entries()) {
-        const phase = (actor.stride ?? 0)*4.8 + (i+(side>0 ? 1 : 0))*Math.PI;
-        const step = Math.cos(phase)*.24;
-        const lift = Math.max(0,Math.sin(phase))*.24;
-        const root = [side*.33,1.04,rootZ];
-        const knee = [side*span*.69,1.48-i*.06,rootZ+(footZ-rootZ)*.48+step*.35];
-        const ankle = [side*span,.42+lift*.69,footZ+step];
-        const tip = [side*(span+.10),contact+lift,footZ+step+Math.sign(footZ)*.12];
-        limb(root,knee,.116,leg,.087);
-        oval(...knee,.099,.100,.102,tone(leg,1.2));
-        limb(knee,ankle,.084,tone(leg,.86),.052);
-        limb(ankle,tip,.059,leg,.013);
-      }
       const swing = actor.moving ? Math.sin((actor.stride ?? 0)*4.8+side)*.12 : 0;
       const elbow = [side*.53,1.13+.28*reach,.27+.26*reach];
       const hand = [side*(.42-.10*reach),.73+.61*reach,.49+swing+.37*reach];
@@ -931,8 +932,7 @@ function characterModel(out, actor, time) {
       }
       continue;
     }
-    {
-
+    if (type === "miner" || type === "mannequin") {
       const knee = [side*.18,.46,.05+stride*.6];
       limb([side*.15,.83,0],knee,.154,body,.102);
       oval(...knee,.106,.106,.106,body);
