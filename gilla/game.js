@@ -48,11 +48,15 @@ const soundBuffers = new Map();
 const roar = new Audio("sounds/roar.wav");
 roar.preload = "auto";
 roar.volume = .25;
+const killRoar = new Audio("sounds/roar-kill.wav");
+killRoar.preload = "auto";
+killRoar.volume = .40;
 
-function playRoar() {
+function playRoar(clip = roar) {
   if (muted) return;
-  roar.currentTime = 0;
-  roar.play().catch(() => {});
+  if (clip === killRoar) roar.pause();
+  clip.currentTime = 0;
+  clip.play().catch(() => {});
 }
 
 const music = new Audio();
@@ -205,6 +209,7 @@ function syncSound() {
   soundButton.setAttribute("aria-pressed", String(muted));
   if (master) master.gain.value = muted ? 0 : .25;
   roar.muted = muted;
+  killRoar.muted = muted;
   syncMusic();
 }
 syncSound();
@@ -1027,7 +1032,7 @@ function capture(actor) {
   round.caught++;
   addParticles(actor.x,actor.y+1.3,actor.z,24,[.56,.025,.02]);
   if (round.role === "griner") round.biteUntil = time + .46;
-  effect("scream");
+  playRoar(killRoar);
   if (round.caught === round.total) finish(true, "Vous avez dévoré tous les survivants.");
   else tell(`Survivants dévorés · ${round.caught} / ${round.total}`);
 }
@@ -1172,7 +1177,7 @@ function updateDeath(now) {
     if (death.attack) {
       const impact = death.attack === "scream" ? .39 : death.attack === "cocoon" ? .84 : .72;
       if (!death.hit && jolt >= impact) {
-        if (death.actor.type === "griner" && death.attack === "scream") playRoar();
+        if (death.actor.type === "griner") playRoar(killRoar);
         else effect(death.attack === "cocoon" ? "bite" : death.attack);
         death.hit = true;
       }
