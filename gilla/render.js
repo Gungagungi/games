@@ -9,6 +9,7 @@ attribute float aMaterial;
 uniform vec3 uCamera;
 uniform vec4 uAngles;
 uniform vec2 uProjection;
+uniform vec2 uRoll;
 varying vec3 vWorld;
 varying vec3 vColor;
 varying vec3 vNormal;
@@ -20,7 +21,8 @@ void main() {
   float forward = uAngles.y * p.x + uAngles.x * p.z;
   float up = p.y * uAngles.z - forward * uAngles.w;
   float depth = forward * uAngles.z + p.y * uAngles.w;
-  gl_Position = vec4(right * uProjection.x, up * uProjection.y, 1.001 * depth - .13, depth);
+  vec2 rolled = mat2(uRoll.x,uRoll.y,-uRoll.y,uRoll.x) * vec2(right,up);
+  gl_Position = vec4(rolled * uProjection, 1.001 * depth - .13, depth);
   vWorld = aPosition;
   vColor = aColor;
   vNormal = aNormal;
@@ -156,7 +158,7 @@ function makeRenderer(canvas) {
   gl.useProgram(program);
   const fields = [["aPosition", 3, 0], ["aColor", 3, 3], ["aNormal", 3, 6], ["aMaterial", 1, 9]]
     .map(([name, count, offset]) => [gl.getAttribLocation(program, name), count, offset]);
-  const uniforms = Object.fromEntries(["Camera", "Angles", "Projection", "Fog", "Ambient", "Range", "Time", "Burst", "Power", "Maze", "Submerged", "Mine"]
+  const uniforms = Object.fromEntries(["Camera", "Angles", "Projection", "Roll", "Fog", "Ambient", "Range", "Time", "Burst", "Power", "Maze", "Submerged", "Mine"]
     .map(name => [name, gl.getUniformLocation(program, "u" + name)]));
   const basinsUniform = gl.getUniformLocation(program, "uBasins[0]");
   const mapBuffer = gl.createBuffer();
@@ -225,6 +227,8 @@ function makeRenderer(canvas) {
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.uniform3f(uniforms.Camera, camera.x, camera.y, camera.z);
       gl.uniform4f(uniforms.Angles, Math.cos(camera.yaw), Math.sin(camera.yaw), Math.cos(camera.pitch), Math.sin(camera.pitch));
+      const roll = camera.roll ?? 0;
+      gl.uniform2f(uniforms.Roll, Math.cos(roll), Math.sin(roll));
       const focal = Math.max(1.3, .92 * height / width);
       gl.uniform2f(uniforms.Projection, focal * height / width, focal);
       gl.uniform3fv(uniforms.Fog, fog);
@@ -764,6 +768,7 @@ function characterModel(out, actor, time) {
   const headY = headHeight(type);
   const reach = actor.attack ? Math.min(1,phase/.34) : 0;
   const open = actor.attack === "scream" ? Math.min(1,Math.max(0,(phase-.28)*9)) :
+    actor.attack === "cocoon" ? Math.max(0,Math.min(1,(phase-.69)*12)) :
     actor.attack === "bite" ? Math.max(0,Math.min(1,(phase-.23)*5,(.77-phase)*14)) : 0;
   const ape = type === "ape";
   const spider = type === "spider";
@@ -899,7 +904,8 @@ function characterModel(out, actor, time) {
   for (const side of [-1,1]) {
     const stride = Math.sin(time*8 + side*1.6 + actor.home.z) * .17;
     if (spider) {
-      const swing = actor.moving ? Math.sin((actor.stride ?? 0)*4.8+side)*.12 : 0;
+      const swing = actor.attack === "cocoon" ? .22*Math.sin(phase*34+side) :
+        actor.moving ? Math.sin((actor.stride ?? 0)*4.8+side)*.12 : 0;
       const elbow = [side*.53,1.13+.28*reach,.27+.26*reach];
       const hand = [side*(.42-.10*reach),.73+.61*reach,.49+swing+.37*reach];
       limb([side*.27,1.54,.18],elbow,.155,body,.109);
@@ -1019,6 +1025,26 @@ function characterModel(out, actor, time) {
       out[i+axis] = origin[axis]+(x*right[axis]+y*up[axis]+z*forward[axis])*scale;
       out[i+6+axis] = nx*right[axis]+ny*up[axis]+nz*forward[axis];
     }
+  }
+}
+
+// Une spirale de soie se referme autour de la caméra avant la morsure.
+function cocoonModel(out,camera,progress) {
+  const {limb} = mesh(out);
+  const sin = Math.sin(camera.yaw), cos = Math.cos(camera.yaw);
+  const radius = .72-.22*progress;
+  const silk = [.81,.78,.69];
+  const sample = t => {
+    const angle = 6*Math.PI*t;
+    const x = radius*Math.sin(angle);
+    const z = radius*Math.cos(angle);
+    return [camera.x+x*cos+z*sin, camera.y+.70-1.4*t, camera.z-x*sin+z*cos];
+  };
+  let previous = sample(0);
+  for (let i=1; i<=48 && (i-1)/48<progress; i++) {
+    const next = sample(Math.min(i/48,progress));
+    limb(previous,next,.018,silk,.018);
+    previous = next;
   }
 }
 
