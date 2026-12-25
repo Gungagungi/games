@@ -760,7 +760,7 @@ function spiderOnCeiling(actor) {
   return support === "ceiling" || support === "toDescent";
 }
 
-const ANGEL_FLAP_PERIOD = 1.5;
+const ANGEL_FLAP_PERIOD = 1;
 
 function characterModel(out, actor, time) {
   const offset = out.length;
