@@ -270,7 +270,8 @@ function controls() {
     <dt>Souris</dt><dd>Regarder (cliquer dans le jeu ou glisser)</dd>
     <dt><kbd>⇧</kbd> <kbd>Espace</kbd></dt><dd>Courir et sauter</dd>
     <dt><kbd>Espace</kbd> <kbd>⇧</kbd></dt><dd>Dans l’eau, maintenez pour remonter ou plonger</dd>
-    <dt><kbd>E</kbd></dt><dd>Interagir ou miner un cristal avec une pioche équipée</dd>
+    <dt><kbd>E</kbd></dt><dd>Interagir</dd>
+    <dt><kbd>E</kbd> ou clic gauche</dt><dd>Miner le cristal devant vous avec une pioche équipée</dd>
     <dt><kbd>X</kbd> ou clic gauche</dt><dd>Dévorer un PNJ à portée en Griner</dd>
     <dt><kbd>F</kbd></dt><dd>Lancer la dynamite ou hurler pour figer les PNJ</dd>
     <dt><kbd>Échap</kbd></dt><dd>Mettre en pause</dd></dl>
@@ -448,7 +449,10 @@ document.addEventListener("mousemove", event => {
 canvas.addEventListener("pointerdown", event => {
   if (state !== "playing") return;
   if (event.pointerType === "mouse") {
-    if (round.role === "griner" && event.button === 0) taps.add("KeyX");
+    if (event.button === 0) {
+      if (round.role === "griner") taps.add("KeyX");
+      else if (round.pick) taps.add("Mine");
+    }
     lockPointer();
   }
   drag = {id: event.pointerId, x: event.clientX, y: event.clientY};
@@ -1025,10 +1029,9 @@ function moveSpider(actor, target, dt) {
 
 function creatureSound(actor, dt) {
   if (actor.type === "angel") {
-    if (!actor.moving) return;
-    actor.wingPhase = (actor.wingPhase ?? ANGEL_FLAP_PERIOD) + dt;
+    actor.wingPhase = (actor.wingPhase ?? 0) + dt;
     if (actor.wingPhase < ANGEL_FLAP_PERIOD) return;
-    actor.wingPhase = 0;
+    actor.wingPhase %= ANGEL_FLAP_PERIOD;
   }
   const gap = Math.hypot(distance(actor,player),(actor.y ?? 0)-player.height);
   const reaches = {spider:25,angel:20,miner:29,griner:23,baby:15,ape:19,mannequin:16};
@@ -1042,7 +1045,7 @@ function creatureSound(actor, dt) {
     actor.click = !actor.click;
     actor.soundAt = time+(actor.click ? .11 : .27);
   } else if (actor.type === "angel") {
-    effect("wings",gain,pan);
+    effect("wings",gain*2.4,pan);
   } else if (actor.type === "miner" && actor.moving && !actor.growled) {
     effect("scrape",gain,pan);
     actor.growled = Math.random() < .24;
@@ -1103,7 +1106,7 @@ function prepareChase() {
   return progress === 1;
 }
 
-function updateActors(dt) {
+function updateActors(dt, elapsed) {
   if (round.mode === "versus") {
     if (!round.chasing) {
       round.chasing = prepareChase();
@@ -1117,7 +1120,9 @@ function updateActors(dt) {
   }
 
   for (const actor of level.actors) {
-    if (!actor.active || actor.stunnedUntil > time) continue;
+    if (!actor.active) continue;
+    if (actor.type === "angel") creatureSound(actor,elapsed);
+    if (actor.stunnedUntil > time) continue;
     if (actor.type === "bot") {
       const hunter = round.hunter;
       const next = actor.path?.[0] ?? actor.target;
@@ -1163,7 +1168,7 @@ function updateActors(dt) {
       moveActor(actor,target,actor.speed * (round.mode === "versus" ? 1.41 : 1),dt);
     }
     actor.moving = distance(actor,before) > .001 || actor.y !== before.y;
-    creatureSound(actor,dt);
+    if (actor.type !== "angel") creatureSound(actor,dt);
     const withinHeight = round.mode === "versus" ? Math.abs((actor.y ?? 0)-player.height)<.6 :
       (actor.y ?? 0) <= .1 && player.height < .6;
     if (alerted && gap < (actor.type === "baby" ? .75 : 1.02) && withinHeight &&
@@ -1481,9 +1486,10 @@ function loop(now) {
     if (state === "playing") {
       const target = nearby();
       if (taps.has("KeyE") || (round.role === "griner" && taps.has("KeyX"))) interact(target);
+      if (state === "playing" && round.pick && taps.has("Mine")) interact(nearbyCrystal());
       if (state === "playing" && taps.has("KeyF")) action();
       if (state === "playing") updateEffects(dt);
-      if (state === "playing") updateActors(dt);
+      if (state === "playing") updateActors(dt,elapsed);
       if (state === "playing") updateHud(nearby());
     }
     taps.clear();
