@@ -751,6 +751,8 @@ function spiderOnCeiling(actor) {
   return support === "ceiling" || support === "toDescent";
 }
 
+const ANGEL_FLAP_PERIOD = 1.5;
+
 function characterModel(out, actor, time) {
   const offset = out.length;
   const {box, gem, face, oval, limb} = mesh(out);
@@ -904,6 +906,19 @@ function characterModel(out, actor, time) {
   for (const side of [-1,1]) {
     const stride = Math.sin(time*8 + side*1.6 + actor.home.z) * .17;
     if (spider) {
+      for (let leg = 0; leg < 4; leg++) {
+        const phase = (actor.stride ?? 0)*4.8 + (leg+(side === 1 ? 1 : 0))*Math.PI;
+        const step = actor.moving ? Math.sin(phase) : 0;
+        const spread = 1.04 + .14*Math.sin((leg+.5)*Math.PI/4);
+        const hip = [side*.38,1.08,-.14-leg*.29];
+        const knee = [side*spread,1.39, .13-leg*.53+step*.09];
+        const ankle = [side*(spread+.25),.37, .31-leg*.68+step*.18];
+        const foot = [side*(spread+.39),.045+Math.max(0,step)*.24,.39-leg*.72+step*.23];
+        limb(hip,knee,.125,body,.092);
+        oval(...knee,.099,.102,.099,body);
+        limb(knee,ankle,.092,tone(body,.82),.056);
+        limb(ankle,foot,.059,tone(body,.73),.023);
+      }
       const swing = actor.attack === "cocoon" ? .22*Math.sin(phase*34+side) :
         actor.moving ? Math.sin((actor.stride ?? 0)*4.8+side)*.12 : 0;
       const elbow = [side*.53,1.13+.28*reach,.27+.26*reach];
@@ -983,8 +998,12 @@ function characterModel(out, actor, time) {
       }
     }
     if (type === "angel") {
-      const flap = actor.moving ? Math.sin(time*4.4)*.26 : .04;
-      const wingPoint = (x,y,z) => [side*x,y+x*flap,z+x*flap*.7];
+      const flap = actor.wingPhase === undefined ? 0 : .59*Math.cos(actor.wingPhase*2*Math.PI/ANGEL_FLAP_PERIOD);
+      const wingPoint = (x,y,z) => {
+        const reach = x-.27, rise = y-1.46;
+        return [side*(.27+reach*Math.cos(flap)-rise*Math.sin(flap)),
+          1.46+reach*Math.sin(flap)+rise*Math.cos(flap),z];
+      };
       const joint = wingPoint(.27,1.46,-.20);
       const bend = wingPoint(.76,1.88,-.43);
       const wrist = wingPoint(1.34,1.86,-.52);
