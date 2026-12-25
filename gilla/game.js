@@ -895,6 +895,21 @@ function walk(dt) {
 }
 
 function patrol(actor) {
+  if (level.id === "maze") {
+    if (!actor.unvisitedRooms?.length) actor.unvisitedRooms = [...level.roomStops];
+    let nearest = actor.unvisitedRooms[0];
+    let shortest = Infinity;
+    for (const stop of actor.unvisitedRooms) {
+      if (distance(actor,stop) > (shortest+1)*TILE) continue;
+      const path = pathTo(level,actor,stop);
+      if (path && path.length < shortest) {
+        nearest = stop;
+        shortest = path.length;
+      }
+    }
+    return nearest;
+  }
+
   for (let attempt = 0; attempt < 8; attempt++) {
     const angle = Math.random() * Math.PI * 2;
     const radius = 3 + Math.random() * 8;
@@ -977,13 +992,13 @@ function findClimbingWall(actor, target) {
   return candidates.find(({wall}) => pathTo(level,actor,wall) !== null)?.wall;
 }
 
-function moveSpider(actor, target, dt) {
+function moveSpider(actor, target, dt, chasing) {
   const top = level.height-.10;
   actor.climb ??= actor.climbStart;
   actor.switchAt ??= time+2;
   if (actor.climb === "ceiling" || actor.climb === "floor") {
     const onCeiling = actor.climb === "ceiling";
-    if (time >= actor.switchAt) {
+    if (chasing && time >= actor.switchAt) {
       actor.wall = findClimbingWall(actor,target);
       actor.switchAt = time+2;
       if (actor.wall) actor.climb = onCeiling ? "toDescent" : "toAscent";
@@ -1145,7 +1160,7 @@ function updateActors(dt, elapsed) {
     }
     const before = {x:actor.x, y:actor.y, z:actor.z};
     const alerted = time >= (actor.engageAt ?? 0);
-    let target = gap < 20 && alerted ? player : null;
+    let target = gap < 20 && alerted && (level.id !== "maze" || clearLine(actor,player,.32)) ? player : null;
     if (round.mode === "versus") {
       // Poursuivre la même cible sauf si une autre est nettement plus accessible.
       target = actor.prey?.active ? actor.prey : player;
@@ -1157,12 +1172,18 @@ function updateActors(dt, elapsed) {
       actor.prey = target;
     }
     if (!target) {
-      if (!actor.target || distance(actor,actor.target)<.65) actor.target = patrol(actor);
+      if (actor.target && distance(actor,actor.target)<.65) {
+        if (actor.unvisitedRooms) {
+          actor.unvisitedRooms = actor.unvisitedRooms.filter(stop => stop !== actor.target);
+        }
+        actor.target = null;
+      }
+      if (!actor.target) actor.target = patrol(actor);
       target = actor.target;
     }
     if (actor.climbStart) {
-      if (alerted) moveSpider(actor,target,dt);
-      else if (gap > 5) moveActor(actor,target,actor.speed*.46,dt);
+      if (alerted) moveSpider(actor,target,dt,target === player);
+      else moveActor(actor,target,actor.speed*.46,dt);
       actor.stride = (actor.stride ?? 0)+Math.hypot(distance(actor,before),actor.y-before.y);
     } else {
       moveActor(actor,target,actor.speed * (round.mode === "versus" ? 1.41 : 1),dt);
@@ -1258,27 +1279,7 @@ function setText(selector, value) {
   if (node.textContent !== value) node.textContent = value;
 }
 
-function objective() {
-  if (round.role === "waiting") return "Qui deviendra le Griner ?";
-  if (round.mode === "versus") return round.role === "griner"
-    ? `Dévorez les survivants · ${round.caught} / ${round.total}`
-    : `Échappez au Griner · Alliés · ${round.total-1-round.caught} / ${round.total-1}`;
-  if (level.id === "prison") {
-    if (player.x < 9.5*TILE) return "Traversez l’une des deux vitres en courant";
-    if (player.x < 19.5*TILE) return floorAt(level,player.x,player.z)
-      ? "Descendez de la passerelle vers le hall"
-      : "Choisissez une porte métallique pour rejoindre l’ascenseur";
-    return "Prenez l’ascenseur vers la mine";
-  }
-  if (level.id === "mine") return round.mineStage === 2 ? "Repérez le trou au fond de la grotte" :
-    `Plongez dans les tunnels rocheux · ${round.mineStage + 1} / 2`;
-  const remaining = level.actors.filter(actor => actor.active).length;
-  return remaining ? "Chassez les monstres · " + remaining + " en vie" : "Explorez librement les Backrooms";
-}
-
 function updateHud(target) {
-  setText("#sector", round.mode === "versus" ? `Mode décisif · ${level.name}` : `${level.number} / 03 · ${level.name}`);
-  setText("#objective", objective());
   const seconds = Math.max(0,Math.ceil(round.left));
   const timer = `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,"0")}`;
   setText("#countdown", round.role === "waiting" ? String(Math.ceil(DRAW_TIME-time)) : time < round.chaseAt ? "0" : "");

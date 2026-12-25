@@ -225,8 +225,12 @@ function makeLevel(id, versus = false) {
       object("shop", 3, 14);
       object("shop", 11, 12);
       object("shop", 27, 20);
-      actor("mannequin", 13, 12);
-      actor("spider", 6, 12, {climbStart: "ceiling", y:level.height-.10, angle:-Math.PI/2});
+      const starts = level.roomStops.filter(stop => distance(stop,level.spawn) > 24);
+      const pickStart = () => starts.splice(Math.floor(Math.random()*starts.length),1)[0];
+      const mannequin = pickStart();
+      const spider = pickStart();
+      actor("mannequin", mannequin.col, mannequin.row);
+      actor("spider", spider.col, spider.row, {climbStart: "ceiling", y:level.height-.10});
     }
     level.navigation = cells.map((row,z) => row.map((tile,x) =>
       tile !== "#" && !blocked(level,center(x),center(z),.34,true)));
@@ -245,6 +249,7 @@ function makeBackrooms(level, paint, versus) {
   };
   const links = [];
   level.furniture = new Map();
+  level.roomStops = [];
   const furnish = (col,row,kind,turned = false) => {
     const sizes = {chair:[.62,.68],desk:[2.24,1.54],cabinet:[1.24,.74]};
     const [width,depth] = sizes[kind];
@@ -258,6 +263,7 @@ function makeBackrooms(level, paint, versus) {
   for (let row=0; row<rows; row++) for (let col=0; col<columns; col++) {
     const x = col*spacing, z = row*spacing;
     const index = row*columns+col;
+    level.roomStops.push({col:x+1,row:z+1,...point(x+1,z+1)});
     const classroom = versus && col === 0 && row === 1;
     if (col+1 < columns) links.push({index,next:index+1,x:x+spacing,z:z+1+Math.floor(random()*5),w:1,d:2});
     if (row+1 < rows) links.push({index,next:index+columns,x:x+1+Math.floor(random()*5),z:z+spacing,w:2,d:1});

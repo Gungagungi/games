@@ -68,7 +68,7 @@ void main() {
     float grazing = pow(1.0-abs(normalize(vView).y), 3.0);
     vec3 surface = mix(vColor, vec3(.38,.85,.89), crest*.60 + grazing*.22);
     float haze = smoothstep(12.0, uRange, d);
-    gl_FragColor = vec4(mix(surface,uFog,haze), .24 + .16*crest + .12*grazing);
+    gl_FragColor = vec4(mix(surface,uFog,haze), .28 + .16*crest + .13*grazing);
     return;
   }
   if (vMaterial > 1.5 && vMaterial < 2.5) {
@@ -447,7 +447,7 @@ function mapGeometry(level, left, top, right, bottom) {
         box(treadX,treadY/2,z,step,treadY,TILE,[.39,.42,.42]);
         box(treadX+step*.38,treadY-.008,z,step*.24,.022,TILE,[.84,.61,.27]);
       }
-    } else if (floorAt(level,x,z)) {
+    } else if (floorAt(level,x,z) > 0) {
       box(x,DECK/2,z,TILE,DECK,TILE,wall,1);
     }
     const shaft = tile === "O";

@@ -58,10 +58,7 @@ h1 span { color: var(--red); }
 .menu-footer i { display: inline-block; width: 4px; height: 4px; margin: 0 7px 2px; background: var(--red); }
 
 #hud { pointer-events: none; text-shadow: 0 1px 5px #000; }
-.mission, .tools, .meters, .hints { position: absolute; }
-.mission { top: 26px; left: 28px; max-width: 68%; border-left: 2px solid var(--red); padding-left: 12px; }
-.mission p { margin: 0 0 5px; font: 700 11px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: #ffb9a7; }
-.mission h2 { margin: 0; font-size: clamp(14px, 2.4vw, 21px); }
+.tools, .meters, .hints { position: absolute; }
 .tools { top: 21px; right: 24px; display: flex; align-items: center; gap: 12px; font: 700 12px var(--mono); }
 #pause { border: 1px solid var(--line); width: 37px; height: 37px; background: #110e0eda; pointer-events: auto; }
 #names span, #countdown:not(:empty) {
@@ -110,7 +107,6 @@ dialog dd { margin: 0; }
 @media (max-width: 640px) {
   .menu-footer { font-size: 9px; gap: 9px; }
   .menu-footer i { margin-inline: 3px; }
-  .mission { left: 14px; top: 15px; }
   .tools { top: 12px; right: 12px; gap: 5px; }
   .meters { left: 15px; bottom: 14px; }
 }
@@ -140,7 +136,6 @@ dialog dd { margin: 0; }
 .masthead, .menu-content, .menu-footer { position: relative; }
 @media (max-width: 640px) {
   #menu { background: linear-gradient(90deg,#0d0b0ae6,transparent),linear-gradient(#130b0b80, transparent 32%,#0d0909d9 70%); }
-  .mission { max-width: 54%; }
   #stock { font-size: 10px; }
 }
 
