@@ -116,23 +116,30 @@ function makeLevel(id, versus = false) {
       paint(15,row,1,1,".");
     }
     paint(19,1,1,17);
-    paint(19,9,1,1,".");
-    for (const [index,[col,row,side]] of [[15,13,1],[19,9,0],[15,5,-1]].entries()) {
-      object("door",col,row,{number:index+1,side});
-      object("button",col,row,{door:index+1,side,
-        x:center(col)-(side ? 1.19 : .42), z:center(row)-(side ? side*.42 : 1.19)});
-    }
-    // Deux ailes avec annexes, puis un sas et deux salles autour de l’ascenseur.
+    // Trois portes au choix depuis le hall, et deux ailes divisées en salles.
     for (const row of [1,14]) {
       paint(14,row,1,4);
       paint(14,row+1,1,1,".");
+      paint(24,row,1,4);
     }
     for (const row of [5,13]) {
       paint(20,row,8,1);
-      paint(25,row,1,1,".");
+      paint(22,row,1,1,".");
+      paint(26,row,1,1,".");
     }
     paint(23,6,1,7);
     paint(23,8,1,2,".");
+    const doors = [[15,13,1],[19,9,0],[15,5,-1],[19,7,0],[19,11,0],[24,3,0],[24,15,0]];
+    for (const [index,[col,row,side]] of doors.entries()) {
+      paint(col,row,1,1,".");
+      const number = index+1;
+      object("door",col,row,{number,side});
+      for (const face of [-1,1]) {
+        object("button",col,row,{door:number,side,
+          x:center(col)-(side ? 1.19 : face*.42),
+          z:center(row)-(side ? side*face*.42 : 1.19)});
+      }
+    }
     if (!versus) {
       object("palette", 4, 9, {z: center(9) + 2.05});
       object("shop", 7, 9);
