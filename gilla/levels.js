@@ -7,8 +7,25 @@ const STAIR_STEPS = 10;
 const WATER_SURFACE = -.24;
 const WATER_FLOOR = -6.2;
 const TUNNEL_ROOF = -1.65;
-const isTunnel = (level,x,z,radius = .28) => [-radius,radius].some(dx =>
-  [-radius,radius].some(dz => tileAt(level,x+dx,z+dz) === "u"));
+// Les galeries occupent deux rangées contiguës et suivent l’axe X.
+const tunnelRadius = (TUNNEL_ROOF-WATER_FLOOR)/2;
+const tunnelMiddle = WATER_FLOOR+tunnelRadius;
+function tunnelAxis(level,col,row) {
+  return (level.cells[row-1]?.[col] === "u" ? row : row+1)*TILE;
+}
+function tunnelSpan(offset) {
+  return Math.sqrt(Math.max(0,tunnelRadius**2-offset**2));
+}
+function tunnelBounds(level,x,z,radius=0) {
+  let span = Infinity;
+  for (const dx of [-radius,radius]) for (const dz of [-radius,radius]) {
+    const sx = x+dx, sz = z+dz;
+    if (tileAt(level,sx,sz) !== "u") continue;
+    const axis = tunnelAxis(level,Math.floor(sx/TILE),Math.floor(sz/TILE));
+    span = Math.min(span,tunnelSpan(sz-axis));
+  }
+  return {bottom:tunnelMiddle-span, top:tunnelMiddle+span};
+}
 const isWater = tile => tile === "~" || tile === "u";
 const waterAt = (level,x,z) => isWater(tileAt(level,x,z));
 function floorAt(level, x, z) {
