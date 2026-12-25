@@ -45,6 +45,16 @@ let audio;
 let master;
 let ambience;
 const soundBuffers = new Map();
+const roar = new Audio("sounds/roar.wav");
+roar.preload = "auto";
+roar.volume = .25;
+
+function playRoar() {
+  if (muted) return;
+  roar.currentTime = 0;
+  roar.play().catch(() => {});
+}
+
 const music = new Audio();
 music.loop = true;
 let musicTrack;
@@ -194,6 +204,7 @@ function syncSound() {
   soundButton.textContent = muted ? "Son coupé" : "Son activé";
   soundButton.setAttribute("aria-pressed", String(muted));
   if (master) master.gain.value = muted ? 0 : .25;
+  roar.muted = muted;
   syncMusic();
 }
 syncSound();
@@ -675,7 +686,7 @@ function action() {
   if (round.role === "griner") {
     if (time < round.screamAt) return;
     round.screamAt = time + 7;
-    effect("scream");
+    playRoar();
     let stunned = 0;
     for (const actor of level.actors) {
       if (actor.active && distance(actor, player) < 12 && clearLine(player, actor)) {
@@ -1037,7 +1048,7 @@ function chooseMonster() {
   round.chaseAt = time + TRANSFORMATION;
   round.role = chosen !== player ? "explorer" : "griner";
   round.hunter = chosen;
-  effect("scream");
+  playRoar();
   if (chosen !== player) {
     Object.assign(chosen, CREATURES.griner, {type:"griner", scale:CREATURES.bot.scale});
     chosen.label.className = "griner";
@@ -1046,7 +1057,7 @@ function chooseMonster() {
     chosen.labelSize = null;
     tell(chosen.nickname + " se transforme en Griner ! Survivez 3 minutes.",5);
   } else {
-    tell("Vous êtes le Griner ! F pour hurler · " + (touchQuery.matches ? "E" : "X ou clic gauche") + " pour dévorer.",6);
+    tell("Vous êtes le Griner ! F pour rugir · " + (touchQuery.matches ? "E" : "X ou clic gauche") + " pour dévorer.",6);
   }
 }
 
@@ -1172,7 +1183,8 @@ function updateDeath(now) {
     if (death.attack) {
       const impact = death.attack === "scream" ? .39 : .72;
       if (!death.hit && jolt >= impact) {
-        effect(death.attack);
+        if (death.actor.type === "griner" && death.attack === "scream") playRoar();
+        else effect(death.attack);
         death.hit = true;
       }
       flash.style.background = death.attack === "bite" ? "#100000" : "#570902";
@@ -1201,7 +1213,7 @@ function updateDeath(now) {
     if (level.id === "mine") round.mineStage = 0;
     spawn();
     viewState("playing");
-    const cause = {bite:"vous a dévoré",scream:"vous a hurlé dessus",pick:"vous a donné un coup de pioche"};
+    const cause = {bite:"vous a dévoré",scream:death.actor?.type === "griner" ? "a rugi devant vous" : "vous a hurlé dessus",pick:"vous a donné un coup de pioche"};
     tell(death.actor ? `${death.actor.name} ${cause[death.attack] ?? "vous a attrapé"}. Retour au début de la zone.` : "Retour au début de la zone.", 5);
   }
   death = null;
@@ -1265,8 +1277,8 @@ function updateHud(target) {
   $('[data-key="KeyE"]').hidden = !monster && round.mode === "versus";
   $("#swatch").style.background = monster ? "#97938f" : PALETTE[colorIndex][1];
   $("#stamina").style.transform = `scaleX(${monster ? 1-clamp((round.screamAt-time)/7,0,1) : player.stamina})`;
-  setText("#meter-label", monster ? "CRI" : "ENDURANCE");
-  const hint = monster ? "<kbd>F</kbd> Crier" : "<kbd>F</kbd> Dynamite";
+  setText("#meter-label", monster ? "RUGISSEMENT" : "ENDURANCE");
+  const hint = monster ? "<kbd>F</kbd> Rugir" : "<kbd>F</kbd> Dynamite";
   if ($("#action-hint").innerHTML !== hint) $("#action-hint").innerHTML = hint;
   $("#action-hint").hidden = !monster && round.mode === "versus";
 }
