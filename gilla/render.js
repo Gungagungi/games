@@ -1039,7 +1039,7 @@ function characterModel(out, actor, time) {
     oval(0,torsoY,0,.34,.57,.25,body);
     oval(0,torsoY+.23,0,.4,.22,.24,body);
   }
-  if (legless && !survivor) oval(0,.57,-.16,.27,.33,.23,body);
+  if (legless && !survivor && !mimic && type !== "griner") oval(0,.57,-.16,.27,.33,.23,body);
   if (!actor.display && type !== "bot" && !ape && !spider) {
     stain([0,torsoY,0],[.35,.59,.26],-.22,.08,1.08,.88);
     stain([0,torsoY,0],[.35,.59,.26],.64,-.53,.39,.45);
