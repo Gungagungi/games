@@ -866,7 +866,8 @@ function walk(dt) {
     player.height = clamp(player.height + (rise ? rise*3.1 : drift)*dt,Math.max(floor,bore.bottom),ceiling);
     player.velocity = 0;
   }
-  if (taps.has("Space") && player.height === floor && !swimming && round.role !== "griner") player.velocity = 4.65;
+  if (taps.has("Space") && player.height === floor && !swimming && round.role !== "griner" &&
+      tileAt(level,player.x,player.z) !== "t") player.velocity = 4.65;
   if (!swimming && (player.height > floor || player.velocity > 0)) {
     player.velocity -= dt*12.7;
     player.height = Math.max(floor,player.height+player.velocity*dt);
@@ -897,7 +898,6 @@ function walk(dt) {
       const entersWater = isWater(nextTile);
       if (level.id === "mine") {
         const bore = tunnelBounds(level,x,z,.28);
-        if (nextTile === "t" && player.height+1.80 > MINE_PASSAGE_HEIGHT) return;
         if (player.height+1.80 > bore.top+.001 || player.height < bore.bottom-.001) return;
         if (inWater && !entersWater && player.height < -.42) return;
         if (inWater && !entersWater) player.height = next;
@@ -924,6 +924,7 @@ function walk(dt) {
       effect(swimming ? "splash" : "step");
     }
   }
+  player.moving = moved > .001;
   const amplitude = moved && (swimming || player.height === floor) && !reducedMotion.matches ?
     Math.sin(player.step*Math.PI*(swimming ? .63 : 1)) : 0;
   player.swing += (amplitude-player.swing)*Math.min(1,dt*14);
@@ -1000,10 +1001,13 @@ function moveActor(actor, target, speed, dt) {
   actor.angle = Math.atan2(dx,dz);
   const advance = (x,z) => {
     if (blocked(level,x,z,.27,true)) return;
-    if (level.mimic) {
+    if (level.id === "mine") {
       const bore = tunnelBounds(level,x,z,.27);
-      if (bore.top-bore.bottom < actor.scale*1.95) return;
-    } else if (!actor.climbStart) {
+      const height = actor.scale*(headHeight(actor.type)+.35);
+      if (waterAt(level,x,z) ? bore.top-bore.bottom < actor.scale*1.95 :
+          (actor.jump ?? 0)+height > bore.top) return;
+    }
+    if (!level.mimic && !actor.climbStart) {
       const height = floorAt(level,x,z);
       if (height-floorAt(level,actor.x,actor.z) > .23) return;
       actor.y = height+(actor.jump ?? 0);
@@ -1201,7 +1205,8 @@ function updateSurvivor(actor, dt) {
   }
 
   if (hunter && threat<16 && actor.stamina === 1) actor.sprinting = true;
-  if (hunter && threat<5 && !actor.swimming && !actor.jump && time >= (actor.jumpAt ?? 0)) {
+  if (hunter && threat<5 && !actor.swimming && !actor.jump && time >= (actor.jumpAt ?? 0) &&
+      tileAt(level,actor.x,actor.z) !== "t") {
     actor.vy = 4.65;
     actor.jumpAt = time+1.4+Math.random()*1.8;
   }
@@ -1305,7 +1310,7 @@ function updateActors(dt, elapsed) {
     } else {
       moveActor(actor,target,actor.speed * (round.mode === "versus" ? 1.41 : 1),dt);
     }
-    if (level.mimic) actor.stride = (actor.stride ?? 0)+distance(actor,before);
+    if (!actor.climbStart) actor.stride = (actor.stride ?? 0)+distance(actor,before);
     actor.moving = distance(actor,before) > .001 || actor.y !== before.y;
     if (actor.type !== "angel") creatureSound(actor,dt);
     const withinHeight = Math.abs(actor.y-player.height)<.6;
@@ -1430,7 +1435,8 @@ function labelVisible(camera,actor) {
     const t = i/steps;
     const x = camera.x+(actor.x-camera.x)*t, z = camera.z+(actor.z-camera.z)*t;
     const y = camera.y+(actor.y+2.4*actor.scale-camera.y)*t;
-    if (tileAt(level,x,z)==="#" || y < floorAt(level,x,z)) return false;
+    const bore = tunnelBounds(level,x,z);
+    if (tileAt(level,x,z)==="#" || y < floorAt(level,x,z) || y < bore.bottom || y > bore.top) return false;
   }
   return true;
 }
@@ -1554,7 +1560,7 @@ function draw() {
   let reflection;
   if (level.mirror && camera.z > level.mirror.z && Math.abs(camera.x-level.mirror.x0) < 30) {
     reflection = vertices.slice();
-    characterModel(reflection,{legless:true,armWalk:level.mimic,swimming,type:round.role === "griner" ? "griner" : "bot",
+    characterModel(reflection,{legless:true,swimming,type:round.role === "griner" ? "griner" : "bot",
       x:player.x,y:player.height,z:player.z,home:player,angle:player.yaw,
       scale:.85,color:PALETTE[colorIndex][1],hat:round.hat,goggles:round.goggles,mask:round.mask,
       moving:Math.abs(player.swing)>.03,stride:player.step},time);
@@ -1565,6 +1571,7 @@ function draw() {
     const bite = Math.sin(Math.PI*clamp(((round.biteUntil ?? 0)-time)/.46,0,1));
     const sin = Math.sin(camera.yaw), cos = Math.cos(camera.yaw);
     const pitchSin = Math.sin(camera.pitch), pitchCos = Math.cos(camera.pitch);
+    const groundHands = !swimming && !bite;
     const start = vertices.length;
     if (bite > 0) {
       // Les deux rangées de dents se referment dans le champ de vision.
@@ -1574,6 +1581,7 @@ function draw() {
       }
     }
     for (const side of [-1,1]) {
+      if (groundHands && (side === -1 || !round.pick || hunter)) continue;
       const swing = side*player.swing;
       const aspect = Math.min(1,canvas.width/canvas.height);
       const x = side*(.645*aspect-.18*bite-(swimming ? .12 : .04)*swing);
@@ -1609,6 +1617,22 @@ function draw() {
       vertices[i] = camera.x+x*cos+forward*sin;
       vertices[i+1] = camera.y+y*pitchCos+z*pitchSin;
       vertices[i+2] = camera.z+forward*cos-x*sin;
+    }
+    if (groundHands) {
+      const handPoint = (x,y,z) => [player.x+x*cos+z*sin,player.height+y,player.z+z*cos-x*sin];
+      for (const side of [-1,1]) {
+        if (side === 1 && round.pick && !hunter) continue;
+        const {swing,lift} = armStep(player.step,player.moving && !reducedMotion.matches,side);
+        const elbow = handPoint(side*.52,.66+lift*.43,swing*.44);
+        const hand = handPoint(side*.46,.105+lift,swing);
+        limb(handPoint(side*.38,1.31,-.07),elbow,.14,tone(color,.83),.105);
+        limb(elbow,hand,.105,tone(color,.83),.078);
+        oval(...hand,.116,.105,.116,color);
+        for (let i=-1;i<=1;i++) {
+          const knuckle = handPoint(side*.46+i*.061,.058+lift,swing+.091);
+          oval(...knuckle,.038,.058,.042,tone(color,.79));
+        }
+      }
     }
   }
   renderer.draw(camera,time,vertices,glass,bursts.at(-1),attacker,reflection);
