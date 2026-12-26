@@ -915,7 +915,11 @@ function characterModel(out, actor, time) {
   const spider = type === "spider";
   const torsoY = ape ? .79 : spider ? 1.28 : 1.13;
   const mimic = type === "mimic";
-  const legless = actor.legless || actor.armWalk || mimic || !spider && !ape && type !== "bot" && type !== "miner" && type !== "mannequin";
+  const knuckleWalk = type === "bot" && actor.knuckleWalk;
+  const legless = actor.legless || actor.armWalk || knuckleWalk || mimic || !spider && !ape && type !== "bot" && type !== "miner" && type !== "mannequin";
+  const lean = knuckleWalk ? .46 : 0;
+  const leanCos = Math.cos(lean), leanSin = Math.sin(lean);
+  const pivotY = .57;
 
   const stain = ([x,y,z], [rx,ry,rz], angle, latitude, width, length) => {
     const surface = (a,b) => [x+rx*Math.sin(a)*Math.cos(b), y+ry*Math.sin(b), z+rz*Math.cos(a)*Math.cos(b)];
@@ -954,7 +958,7 @@ function characterModel(out, actor, time) {
     oval(0,torsoY,0,.34,.57,.25,body);
     oval(0,torsoY+.23,0,.4,.22,.24,body);
   }
-  if (legless) oval(0,.57,-.16,.27,.33,.23,body);
+  if (legless && !knuckleWalk) oval(0,.57,-.16,.27,.33,.23,body);
   if (!actor.display && type !== "bot" && !ape && !spider) {
     stain([0,torsoY,0],[.35,.59,.26],-.22,.08,1.08,.88);
     stain([0,torsoY,0],[.35,.59,.26],.64,-.53,.39,.45);
@@ -1076,13 +1080,30 @@ function characterModel(out, actor, time) {
       out[i+7] = nx*si+ny*c;
     }
   }
+  // Incliner le buste au-dessus des mains en gardant leurs appuis au sol.
+  if (knuckleWalk) {
+    for (let i=offset;i<out.length;i+=10) {
+      const y = out[i+1]-pivotY, z = out[i+2];
+      const ny = out[i+7], nz = out[i+8];
+      out[i+1] = pivotY+y*leanCos-z*leanSin;
+      out[i+2] = y*leanSin+z*leanCos;
+      out[i+7] = ny*leanCos-nz*leanSin;
+      out[i+8] = ny*leanSin+nz*leanCos;
+    }
+  }
   for (const side of [-1,1]) {
     if (legless) {
       const {swing,lift} = armStep((actor.stride ?? 0)/actor.scale,actor.moving,side);
       const attackLift = side === 1 ? reach*.78 : 0;
       const shoulder = [side*.31,torsoY+.19,.05];
-      const elbow = [side*.51,.65+lift*.46+attackLift*.4,swing*.48-.10];
-      const hand = [side*.48,.105+lift+attackLift,swing+attackLift*.3];
+      const armOffset = knuckleWalk ? .17 : 0;
+      const elbow = [side*.51,.65+lift*.46+attackLift*.4,swing*.48-.10+armOffset];
+      const hand = [side*.48,.105+lift+attackLift,swing+attackLift*.3+armOffset];
+      if (knuckleWalk) {
+        const y = shoulder[1]-pivotY, z = shoulder[2];
+        shoulder[1] = pivotY+y*leanCos-z*leanSin;
+        shoulder[2] = y*leanSin+z*leanCos;
+      }
       if (actor.swimming) {
         elbow[1] += .22;
         hand[1] = .45+lift+swing*.35;
