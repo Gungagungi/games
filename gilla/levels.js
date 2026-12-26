@@ -54,7 +54,7 @@ const CREATURES = {
   angel: {name: "L’ange pleureur", speed: 4.1, scale: 2.05},
   ape: {name: "Le singe à quatre pattes", speed: 3.85, scale: 1.51},
   miner: {name: "Le singe de la mine", speed: 4.2, scale: 1.29},
-  mannequin: {name: "Le mannequin blanc", speed: 3.5, scale: 1.34},
+  mannequin: {name: "Le mannequin blanc", speed: 3.5, scale: 2.15},
   spider: {name: "Le singe-araignée", speed: 4.7, scale: 1.63},
   bot: {name: "Survivant", speed: 3.8, scale: .78}
 };
@@ -70,7 +70,7 @@ function makeLevel(id, versus = false, mimic = false) {
   const [width, depth] = size;
   const cells = Array.from({length: depth}, (_, row) => Array.from({length: width}, (_, col) =>
     row === 0 || col === 0 || row === depth - 1 || col === width - 1 ? "#" : "."));
-  const level = {...LEVELS[id], id, versus, width, depth, cells, objects: [], actors: [], lights: []};
+  const level = {...LEVELS[id], id, versus, mimic, width, depth, cells, objects: [], actors: [], lights: []};
   const paint = (x, z, width, depth, tile = "#") => {
     for (let row = z; row < z + depth; row++) {
       for (let col = x; col < x + width; col++) cells[row][col] = tile;
@@ -90,7 +90,7 @@ function makeLevel(id, versus = false, mimic = false) {
     const names = ["Lina","Noé","Sam","Jade","Milo","Zoé","Axel","Inès","Sacha","Nina","Léo","Emma","Hugo","Maya","Tom","Aya","Adam","Iris","Lou","Romy","Eli","Nora"];
     positions.forEach(({startX,endX,z},i) => {
       actor("bot",Math.floor(endX/TILE),Math.floor(z/TILE),{
-        nickname:mimic ? undefined : names[i], color:PALETTE[i%PALETTE.length][1], stamina:1, jump:0, vy:0, x:startX, z, y:floorAt(level,startX,z),
+        armWalk:mimic, nickname:mimic ? undefined : names[i], color:PALETTE[i%PALETTE.length][1], stamina:1, jump:0, vy:0, x:startX, z, y:floorAt(level,startX,z),
         angle:Math.PI/2, startX, endX
       });
     });
@@ -150,7 +150,8 @@ function makeLevel(id, versus = false, mimic = false) {
       object("shop", 12, 15);
       object("shop", 21, 14);
     }
-    level.mirror = {x:28*TILE-.024, z0:6*TILE, z1:13*TILE, height:level.height};
+    level.mirror = {z:7*TILE+.024, x0:5*TILE, x1:8*TILE, bottom:DECK, height:3.1};
+    paint(5,6,3,1);
     object("lift", 27, 9, {x: center(27) + .98});
     if (versus) {
       for (const item of level.objects) {
@@ -174,15 +175,12 @@ function makeLevel(id, versus = false, mimic = false) {
     paint(1,1,width-2,depth-2);
     paint(2,5,8,15,".");
     paint(3,3,5,19,".");
-    paint(9,8,3,9,"~");
-    paint(12,9,5,2,"u");
-    paint(12,14,5,2,"u");
-    paint(17,8,2,9,"~");
+    for (const [col,length,bank] of [[12,5,3],[28,6,2]]) {
+      paint(col-bank,6,bank,14,"~");
+      paint(col+length,6,2,14,"~");
+      for (const row of [6,9,12,15,18]) paint(col,row,length,2,"u");
+    }
     paint(19,5,7,15,".");
-    paint(26,7,2,11,"~");
-    paint(28,8,6,2,"u");
-    paint(28,15,6,2,"u");
-    paint(34,7,2,11,"~");
     paint(36,3,14,19,".");
     paint(39,1,9,23,".");
     paint(50,9,2,7,".");
@@ -223,8 +221,10 @@ function makeLevel(id, versus = false, mimic = false) {
     }
     if (mimic) {
       level.spawn = {...point(38,12), yaw:Math.PI/2};
+      level.mirror = {z:11*TILE+.024, x0:40*TILE, x1:43*TILE, bottom:0, height:2.6};
+      paint(40,10,3,1);
       survivors(Array.from({length:22},(_,i) => {
-        const col = 39+i%4*2, row = 6+Math.floor(i/4)*2;
+        const col = 39+i%4*2, row = 6+Math.floor(i/4)*2+(i>=8 && i<12 ? 1 : 0);
         return {startX:center(col),endX:center(col),z:center(row)};
       }));
     } else {
@@ -253,6 +253,11 @@ function makeLevel(id, versus = false, mimic = false) {
       const spider = pickStart();
       actor("mannequin", mannequin.col, mannequin.row);
       actor("spider", spider.col, spider.row, {climbStart: "ceiling", y:level.height-.10});
+    }
+    const decorRooms = level.roomStops.filter((stop,index) =>
+      index%3 === 1 && !level.actors.some(actor => distance(actor,stop)<3));
+    for (const {col,row} of decorRooms) {
+      object("displayDummy",col,row,{angle:(col+row)*.42});
     }
     level.navigation = cells.map((row,z) => row.map((tile,x) =>
       tile !== "#" && !blocked(level,center(x),center(z),.34,true)));
@@ -340,7 +345,7 @@ function tileAt(level, x, z) {
 function blocked(level, x, z, radius = .28, avoidPits = false) {
   for (const dx of [-radius, radius]) for (const dz of [-radius, radius]) {
     const tile = tileAt(level, x + dx, z + dz);
-    if (tile === "#" || (avoidPits && (tile === "!" || tile === "O" || isWater(tile) ||
+    if (tile === "#" || (avoidPits && (tile === "!" || tile === "O" || (!level.mimic && isWater(tile)) ||
         (!level.versus && floorAt(level,x+dx,z+dz) > 0)))) return true;
   }
   if (level.furniture) {
@@ -384,7 +389,10 @@ function pathTo(level, from, to) {
       if (next === goal) {
         const path = [];
         for (let step = goal; step !== start; step = previous[step]) {
-          path.push(point(step % width, Math.floor(step / width)));
+          const x = step % width, z = Math.floor(step / width);
+          const waypoint = point(x,z);
+          if (level.cells[z][x] === "u") waypoint.z = tunnelAxis(level,x,z);
+          path.push(waypoint);
         }
         return path.reverse();
       }

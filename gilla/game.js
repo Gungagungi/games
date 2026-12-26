@@ -977,7 +977,7 @@ function escapeRoute(actor, hunter) {
 }
 
 function moveActor(actor, target, speed, dt) {
-  const direct = actor.type !== "bot" && clearLine(actor,target,.32);
+  const direct = actor.type !== "bot" && !level.mimic && clearLine(actor,target,.32);
   if (direct) {
     actor.path = null;
     actor.planAt = 0;
@@ -989,18 +989,21 @@ function moveActor(actor, target, speed, dt) {
   }
   while (actor.path?.length && distance(actor,actor.path[0]) < .32) actor.path.shift();
   // Ne pas reprendre un ancien chemin après avoir pris un raccourci.
-  if (actor.type === "bot" && actor.path?.length > 1 && clearLine(actor,actor.path[1],.38)) actor.path.shift();
+  if (actor.type === "bot" && !level.mimic && actor.path?.length > 1 && clearLine(actor,actor.path[1],.38)) actor.path.shift();
   const next = actor.type === "bot" ? actor.path?.[0] ?? target :
-    direct ? target : actor.path?.[0];
+    direct || (level.mimic && actor.path?.length === 0) ? target : actor.path?.[0];
   if (!next) return;
   const gap = distance(actor,next);
   if (gap < .08) return;
-  const stride = Math.min(gap,speed*dt);
+  const stride = Math.min(gap,speed*dt*(actor.swimming ? .74 : 1));
   const dx = (next.x-actor.x)/gap*stride, dz = (next.z-actor.z)/gap*stride;
   actor.angle = Math.atan2(dx,dz);
   const advance = (x,z) => {
     if (blocked(level,x,z,.27,true)) return;
-    if (!actor.climbStart) {
+    if (level.mimic) {
+      const bore = tunnelBounds(level,x,z,.27);
+      if (bore.top-bore.bottom < actor.scale*1.95) return;
+    } else if (!actor.climbStart) {
       const height = floorAt(level,x,z);
       if (height-floorAt(level,actor.x,actor.z) > .23) return;
       actor.y = height+(actor.jump ?? 0);
@@ -1010,6 +1013,7 @@ function moveActor(actor, target, speed, dt) {
   };
   advance(actor.x+dx,actor.z);
   advance(actor.x,actor.z+dz);
+  if (level.mimic) updateActorHeight(actor,0);
 }
 
 function findClimbingWall(actor, target) {
@@ -1197,7 +1201,7 @@ function updateSurvivor(actor, dt) {
   }
 
   if (hunter && threat<16 && actor.stamina === 1) actor.sprinting = true;
-  if (hunter && threat<5 && !actor.jump && time >= (actor.jumpAt ?? 0)) {
+  if (hunter && threat<5 && !actor.swimming && !actor.jump && time >= (actor.jumpAt ?? 0)) {
     actor.vy = 4.65;
     actor.jumpAt = time+1.4+Math.random()*1.8;
   }
@@ -1214,6 +1218,18 @@ function updateSurvivor(actor, dt) {
 
 function updateActorHeight(actor, dt) {
   if (actor.climbStart) return;
+  if (level.mimic) {
+    actor.swimming = waterAt(level,actor.x,actor.z);
+    if (actor.swimming) {
+      const bore = tunnelBounds(level,actor.x,actor.z,.27);
+      const prey = actor.type === "mimic" ? actor.prey : null;
+      const depth = prey && waterAt(level,prey.x,prey.z) ? (prey === player ? player.height : prey.y) : -.85;
+      const rise = clamp(depth-actor.y,-dt*2.7,dt*2.7);
+      actor.y = clamp(actor.y+rise,Math.max(WATER_FLOOR,bore.bottom),Math.min(-.15,bore.top-actor.scale*1.95));
+      actor.jump = actor.vy = 0;
+      return;
+    }
+  }
   if (actor.jump || actor.vy > 0) {
     actor.vy -= 12.7*dt;
     actor.jump = Math.max(0,actor.jump+actor.vy*dt);
@@ -1266,7 +1282,7 @@ function updateActors(dt, elapsed) {
       target = actor.prey?.active ? actor.prey : null;
       for (const survivor of [player,...level.actors]) {
         if (survivor !== player && (survivor.type !== "bot" || !survivor.active)) continue;
-        if (survivor === player && player.swimming) continue;
+        if (survivor === player && player.swimming && !level.mimic) continue;
         if (!target || distance(actor,survivor)+2 < distance(actor,target) ||
             (distance(actor,survivor)<1.2 && clearLine(actor,survivor))) target = survivor;
       }
@@ -1289,11 +1305,12 @@ function updateActors(dt, elapsed) {
     } else {
       moveActor(actor,target,actor.speed * (round.mode === "versus" ? 1.41 : 1),dt);
     }
+    if (level.mimic) actor.stride = (actor.stride ?? 0)+distance(actor,before);
     actor.moving = distance(actor,before) > .001 || actor.y !== before.y;
     if (actor.type !== "angel") creatureSound(actor,dt);
     const withinHeight = Math.abs(actor.y-player.height)<.6;
     if (alerted && gap < (actor.type === "baby" ? .75 : 1.02) && withinHeight &&
-        !player.swimming && time > player.safeUntil && clearLine(actor,player)) {
+        (!player.swimming || level.mimic) && time > player.safeUntil && clearLine(actor,player)) {
       die(actor);
       return;
     }
@@ -1503,7 +1520,7 @@ function draw() {
   }
   if (corpse) {
     const fade = clamp((corpse.until-time)/2,0,1);
-    const ghost = {...corpse, type:"bot", home:corpse, angle:0, scale:.69*fade};
+    const ghost = {...corpse, type:"bot", legless:true, armWalk:level.mimic, home:corpse, angle:0, scale:.69*fade};
     const start = vertices.length;
     characterModel(vertices,ghost,time);
     for (let i=start; i<vertices.length; i+=10) {
@@ -1535,9 +1552,9 @@ function draw() {
     haze.oval(p.x,p.y,p.z,r,r*.79,r,p.color,10+Math.min(1,p.life*.65));
   }
   let reflection;
-  if (level.mirror && camera.x > 19*TILE && camera.x < level.mirror.x && Math.sin(camera.yaw) > -.35) {
+  if (level.mirror && camera.z > level.mirror.z && Math.abs(camera.x-level.mirror.x0) < 30) {
     reflection = vertices.slice();
-    characterModel(reflection,{type:round.role === "griner" ? "griner" : "bot",
+    characterModel(reflection,{legless:true,armWalk:level.mimic,swimming,type:round.role === "griner" ? "griner" : "bot",
       x:player.x,y:player.height,z:player.z,home:player,angle:player.yaw,
       scale:.85,color:PALETTE[colorIndex][1],hat:round.hat,goggles:round.goggles,mask:round.mask,
       moving:Math.abs(player.swing)>.03,stride:player.step},time);
