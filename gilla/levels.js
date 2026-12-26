@@ -3,7 +3,8 @@
 const TILE = 3;
 const HITS_TO_KILL = 3;
 const CRYSTAL_HITS = 5;
-const MINE_PASSAGE_HEIGHT = 3.5;
+const DRY_TUNNEL_RADIUS = TILE/2;
+const DRY_TUNNEL_MIDDLE = 1.33;
 const DECK = 2.2;
 const STAIR_STEPS = 10;
 const WATER_SURFACE = 0;
@@ -19,14 +20,23 @@ function tunnelSpan(offset) {
   return Math.sqrt(Math.max(0,tunnelRadius**2-offset**2));
 }
 function tunnelBounds(level,x,z,radius=0) {
-  let span = Infinity;
+  let bottom = -Infinity, top = Infinity;
   for (const dx of [-radius,radius]) for (const dz of [-radius,radius]) {
     const sx = x+dx, sz = z+dz;
-    if (tileAt(level,sx,sz) !== "u") continue;
-    const axis = tunnelAxis(level,Math.floor(sx/TILE),Math.floor(sz/TILE));
-    span = Math.min(span,tunnelSpan(sz-axis));
+    const tile = tileAt(level,sx,sz);
+    if (tile === "t") {
+      const offset = sz-center(Math.floor(sz/TILE));
+      const span = Math.sqrt(Math.max(0,DRY_TUNNEL_RADIUS**2-offset**2));
+      bottom = Math.max(bottom,DRY_TUNNEL_MIDDLE-span);
+      top = Math.min(top,DRY_TUNNEL_MIDDLE+span);
+    } else if (tile === "u") {
+      const axis = tunnelAxis(level,Math.floor(sx/TILE),Math.floor(sz/TILE));
+      const span = tunnelSpan(sz-axis);
+      bottom = Math.max(bottom,tunnelMiddle-span);
+      top = Math.min(top,tunnelMiddle+span);
+    }
   }
-  return {bottom:tunnelMiddle-span, top:tunnelMiddle+span};
+  return {bottom,top};
 }
 const isWater = tile => tile === "~" || tile === "u";
 const waterAt = (level,x,z) => isWater(tileAt(level,x,z));
@@ -185,8 +195,13 @@ function makeLevel(id, versus = false, mimic = false) {
     paint(39,1,9,23,".");
     paint(50,9,2,7,".");
     for (const [col,row,length,turn] of [[30,4,6,1],[29,20,7,-1],[50,5,2,1],[50,19,2,-1]]) {
+      paint(col,row,length,1,".");
+      paint(col,row+turn,1,1,".");
+    }
+    // Des galeries traversent les parois des deux salles sèches.
+    for (const [col,row,length] of [[5,4,2],[44,12,1]]) {
+      paint(col,row-3,length,7);
       paint(col,row,length,1,"t");
-      paint(col,row+turn,1,1,"t");
     }
     level.waterSurface = cells.flatMap((row,z) => row.flatMap((tile,x) => tile === "~" ? [point(x,z)] : []));
     level.basinLights = [[9,12,-.35],[18,12,-.35],[26,12,-.35],[35,12,-.35],
@@ -221,8 +236,6 @@ function makeLevel(id, versus = false, mimic = false) {
     }
     if (mimic) {
       level.spawn = {...point(38,12), yaw:Math.PI/2};
-      level.mirror = {z:11*TILE+.024, x0:40*TILE, x1:43*TILE, bottom:0, height:2.6};
-      paint(40,10,3,1);
       survivors(Array.from({length:22},(_,i) => {
         const col = 39+i%4*2, row = 6+Math.floor(i/4)*2+(i>=8 && i<12 ? 1 : 0);
         return {startX:center(col),endX:center(col),z:center(row)};
@@ -345,6 +358,7 @@ function tileAt(level, x, z) {
 function blocked(level, x, z, radius = .28, avoidPits = false) {
   for (const dx of [-radius, radius]) for (const dz of [-radius, radius]) {
     const tile = tileAt(level, x + dx, z + dz);
+    if (tile === "t" && tunnelBounds(level,x+dx,z+dz).bottom > .001) return true;
     if (tile === "#" || (avoidPits && (tile === "!" || tile === "O" || (!level.mimic && isWater(tile)) ||
         (!level.versus && floorAt(level,x+dx,z+dz) > 0)))) return true;
   }

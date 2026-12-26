@@ -431,6 +431,33 @@ function rockCeiling(face, x, z, ceiling, color) {
   }
 }
 
+function dryTunnelGeometry(face, level, col, row, x, z, color) {
+  const edges = [x-TILE/2,x+TILE/2];
+  const ends = [-1,1].filter(dx => level.cells[row][col+dx] !== "t");
+  const floorAngle = Math.asin(DRY_TUNNEL_MIDDLE/DRY_TUNNEL_RADIUS);
+  const angles = Array.from({length:25},(_,i) => i*Math.PI/24);
+  angles.push(floorAngle,Math.PI-floorAngle);
+  angles.sort((a,b) => a-b);
+  for (let i=1;i<angles.length;i++) {
+    const a = angles[i-1], b = angles[i];
+    const za = z-DRY_TUNNEL_RADIUS*Math.cos(a), zb = z-DRY_TUNNEL_RADIUS*Math.cos(b);
+    for (const sign of [-1,1]) {
+      const ya = Math.max(0,DRY_TUNNEL_MIDDLE+sign*DRY_TUNNEL_RADIUS*Math.sin(a));
+      const yb = Math.max(0,DRY_TUNNEL_MIDDLE+sign*DRY_TUNNEL_RADIUS*Math.sin(b));
+      const angle = (a+b)/2;
+      if (ya > 0 || yb > 0) {
+        face([[edges[0],ya,za],[edges[1],ya,za],[edges[1],yb,zb],[edges[0],yb,zb]],
+          color,[0,-sign*Math.sin(angle),Math.cos(angle)],9);
+      }
+      for (const dx of ends) {
+        const edge = x+dx*TILE/2, limit = sign > 0 ? level.height+1 : 0;
+        if (sign < 0 && ya === 0 && yb === 0) continue;
+        face([[edge,ya,za],[edge,yb,zb],[edge,limit,zb],[edge,limit,za]],color,[dx,0,0],9);
+      }
+    }
+  }
+}
+
 function mapGeometry(level, left, top, right, bottom) {
   const out = [];
   const {box, plane, face, gem} = mesh(out);
@@ -539,7 +566,8 @@ function mapGeometry(level, left, top, right, bottom) {
             }
           }
         }
-      } else rockCeiling(face,x,z,level.height,tone(wall,variation));
+      } else if (tile === "t") dryTunnelGeometry(face,level,col,row,x,z,tone(wall,variation));
+      else rockCeiling(face,x,z,level.height,tone(wall,variation));
       for (const [dx,dz] of cardinalDirections) {
         const neighbor = level.cells[row+dz]?.[col+dx];
         if (!water && isWater(neighbor)) {
@@ -555,8 +583,7 @@ function mapGeometry(level, left, top, right, bottom) {
         }
       }
     } else {
-      const y = tile === "t" ? MINE_PASSAGE_HEIGHT : level.height;
-      if (tile === "t") box(x,(y+level.height)/2,z,TILE,level.height-y,TILE,wall,9);
+      const y = level.height;
       face([[x-1.5,y,z-1.5],[x+1.5,y,z-1.5],[x+1.5,y,z+1.5],[x-1.5,y,z+1.5]],
         maze ? tone([.72,.71,.64],variation) : tone(wall,.68*variation), [0,-1,0], maze ? 7 : 1);
     }
@@ -858,6 +885,13 @@ function spiderOnCeiling(actor) {
 
 const ANGEL_FLAP_PERIOD = 1;
 
+function armStep(stride, moving, side) {
+  const cycle = (stride*.95+(side === 1 ? .5 : 0))%1;
+  if (!moving) return {swing:.26,lift:0};
+  if (cycle < .6) return {swing:.65-cycle/.95,lift:0};
+  return {swing:.65-.6/.95*(1-cycle)/.4,lift:.30*Math.sin(Math.PI*(cycle-.6)/.4)};
+}
+
 function characterModel(out, actor, time) {
   const offset = out.length;
   const {box, gem, face, oval, limb} = mesh(out);
@@ -881,8 +915,8 @@ function characterModel(out, actor, time) {
   const spider = type === "spider";
   const torsoY = ape ? .79 : spider ? 1.28 : 1.13;
   const mimic = type === "mimic";
-  const armWalk = actor.armWalk || mimic;
-  const legless = actor.legless || armWalk || !spider && !ape && type !== "bot" && type !== "miner" && type !== "mannequin";
+  const legless = actor.legless || actor.armWalk || mimic || !spider && !ape && type !== "bot" && type !== "miner" && type !== "mannequin";
+
   const stain = ([x,y,z], [rx,ry,rz], angle, latitude, width, length) => {
     const surface = (a,b) => [x+rx*Math.sin(a)*Math.cos(b), y+ry*Math.sin(b), z+rz*Math.cos(a)*Math.cos(b)];
     const middle = surface(angle,latitude);
@@ -920,7 +954,7 @@ function characterModel(out, actor, time) {
     oval(0,torsoY,0,.34,.57,.25,body);
     oval(0,torsoY+.23,0,.4,.22,.24,body);
   }
-  if (legless) oval(0,armWalk ? .57 : .48,armWalk ? -.16 : 0,.27,armWalk ? .33 : .48,.23,body);
+  if (legless) oval(0,.57,-.16,.27,.33,.23,body);
   if (!actor.display && type !== "bot" && !ape && !spider) {
     stain([0,torsoY,0],[.35,.59,.26],-.22,.08,1.08,.88);
     stain([0,torsoY,0],[.35,.59,.26],.64,-.53,.39,.45);
@@ -1043,13 +1077,12 @@ function characterModel(out, actor, time) {
     }
   }
   for (const side of [-1,1]) {
-    if (armWalk) {
-      const cycle = ((actor.stride ?? 0)*.95+(side === 1 ? .5 : 0))%1;
-      const swing = actor.moving ? (cycle < .6 ? .48-1.10*cycle/.6 : -.62+1.10*(cycle-.6)/.4) : .20;
-      const lift = actor.moving && cycle >= .6 ? .34*Math.sin(Math.PI*(cycle-.6)/.4) : 0;
+    if (legless) {
+      const {swing,lift} = armStep((actor.stride ?? 0)/actor.scale,actor.moving,side);
+      const attackLift = side === 1 ? reach*.78 : 0;
       const shoulder = [side*.31,torsoY+.19,.05];
-      const elbow = [side*.51,.65+lift*.46,swing*.48-.10];
-      const hand = [side*.48,.105+lift,swing];
+      const elbow = [side*.51,.65+lift*.46+attackLift*.4,swing*.48-.10];
+      const hand = [side*.48,.105+lift+attackLift,swing+attackLift*.3];
       if (actor.swimming) {
         elbow[1] += .22;
         hand[1] = .45+lift+swing*.35;
@@ -1058,101 +1091,92 @@ function characterModel(out, actor, time) {
       limb(shoulder,elbow,.19,body,.13);
       limb(elbow,hand,.148,body,.096);
       oval(...hand,.135,.105,.17,body);
-      continue;
-    }
-    const stride = actor.display ? 0 : type === "bot" ? Math.sin((actor.stride ?? 0)*5+side*Math.PI/2)*.24*Number(Boolean(actor.moving)) :
-      Math.sin(time*8+side*1.6+actor.home.z)*.17;
-    if (spider) {
-      for (let leg = 0; leg < 4; leg++) {
-        const phase = (actor.stride ?? 0)*4.8 + (leg+(side === 1 ? 1 : 0))*Math.PI;
-        const step = actor.moving ? Math.sin(phase) : 0;
-        const spread = 1.04 + .14*Math.sin((leg+.5)*Math.PI/4);
-        const hip = [side*.38,1.08,-.14-leg*.29];
-        const knee = [side*spread,1.39, .13-leg*.53+step*.09];
-        const ankle = [side*(spread+.25),.37, .31-leg*.68+step*.18];
-        const foot = [side*(spread+.39),.045+Math.max(0,step)*.24,.39-leg*.72+step*.23];
-        limb(hip,knee,.125,body,.092);
-        oval(...knee,.099,.102,.099,body);
-        limb(knee,ankle,.092,tone(body,.82),.056);
-        limb(ankle,foot,.059,tone(body,.73),.023);
-      }
-      const swing = actor.attack === "cocoon" ? .22*Math.sin(phase*34+side) :
-        actor.moving ? Math.sin((actor.stride ?? 0)*4.8+side)*.12 : 0;
-      const elbow = [side*.53,1.13+.28*reach,.27+.26*reach];
-      const hand = [side*(.42-.10*reach),.73+.61*reach,.49+swing+.37*reach];
-      limb([side*.27,1.54,.18],elbow,.155,body,.109);
-      limb(elbow,hand,.119,body,.081);
-      oval(...hand,.113,.117,.102,[.43,.30,.23]);
       for (let i=-1;i<=1;i++) {
-        const x = hand[0]+i*.055;
-        limb([x,hand[1]-.05,hand[2]+.031],[x,hand[1]-.15,hand[2]+.065],.032,body,.016);
-      }
-      continue;
-    }
-    if (ape) {
-      for (const fore of [true,false]) {
-        const step = fore ? stride : -stride;
-        const splay = fore ? .46 : .34;
-        const hip = [side*.26,torsoY,fore ? .14 : -.54];
-        const knee = [side*splay,fore ? .59 : .43,
-          (fore ? .44 : -.66)+step];
-        const restingZ = fore ? .73 : -.94;
-        const paw = [side*(splay+.08),.09+Math.max(0,step)*.32,restingZ+step*1.1];
-        const hand = actor.attack && fore ? [side*.34,headY-.11,.74] : paw;
-        limb(hip,knee,.19,body,.132);
-        oval(...knee,.128,.139,.129,body);
-        limb(knee,hand,.132,tone(body,.88),.083);
-        oval(...hand,.116,.093,.18,body);
-        for (let toe=-1; toe<=1; toe++) {
-          const toeX = hand[0]+toe*.061;
-          limb([toeX,hand[1],hand[2]+.057],[toeX,hand[1]-.061,hand[2]+.18],.036,tone(body,.82),.019);
-        }
-      }
-      continue;
-    }
-    if (!legless && (type === "miner" || type === "mannequin" || type === "bot")) {
-      const knee = [side*.18,.46,.05+stride*.6];
-      limb([side*.15,.83,0],knee,.154,body,.102);
-      oval(...knee,.106,.106,.106,body);
-      const lift = type === "bot" ? Math.max(0,stride)*.65 : 0;
-      limb(knee,[side*.19,.095+lift,stride],.116,body,.073);
-      oval(side*.19,.087+lift,stride+.063,.098,.087,.17,body);
-      if (type === "mannequin" && !actor.display) stain(knee,[.114,.114,.114],side*.61,-.08,.59,.5);
-    }
-    if (type === "mannequin" && !actor.display) continue;
-    const shoulder = [side*.29,torsoY+.21,0];
-    const elbow = [side*.51,torsoY-.06,stride];
-    if (type === "miner" && side === 1) {
-      const strike = actor.attack === "pick" ? Math.min(1,Math.max(0,(phase-.5)/.22)) : 0;
-      const raise = actor.attack === "pick" ? reach : 0;
-      const swinging = actor.attack === "pick";
-      const socket = swinging ? [.47-.35*strike,1.04+.76*raise-.36*strike,.37+.31*reach] :
-        [.48,.91,-.12+stride*.18];
-      const angle = swinging ? .5-.83*raise+1.6*strike : 3.87;
-      const length = swinging ? .72 : 1.26;
-      const tip = [socket[0],socket[1]+length*Math.cos(angle),socket[2]+length*Math.sin(angle)];
-      limb(shoulder,socket,.18,body,.104);
-      oval(...socket,.132,.102,.127,tone(blood,.70));
-      limb(socket,tip,.059,brass,.045);
-      const ferrule = [socket[0],socket[1]+.17*Math.cos(angle),socket[2]+.17*Math.sin(angle)];
-      limb(socket,ferrule,.104,iron,.076);
-      for (const s of [-1,1]) {
-        const edge = [tip[0]+s*.31,tip[1]+.035,tip[2]-.07];
-        limb(tip,edge,.10,[.61,.64,.65],.055);
-        limb(edge,[tip[0]+s*.46,swinging ? tip[1]-.14 : .026,tip[2]-.18],.056,[.65,.69,.70],0);
+        oval(hand[0]+i*.073,hand[1]-.047,hand[2]+.105,.043,.058,.068,
+          type === "griner" ? tone(blood,.65) : tone(body,.83));
       }
     } else {
-      const rest = torsoY-.48;
-      const hand = [side*(.49-.19*reach),rest+(headY-.19-rest)*reach,
-        (.26+stride)*(1-reach)+.68*reach];
-      elbow[1] += .35*reach;
-      elbow[2] += .32*reach;
-      limb(shoulder,elbow,.19,body,.126);
-      limb(elbow,hand,.14,body,.094);
-      oval(...hand,.123,.155,.132,body);
-      if (type !== "bot" && !actor.display) stain(hand,[.133,.165,.142],side*.49,-.23,.84,.72);
-      if (type === "griner") for (let i=-1;i<=1;i++) {
-        limb([hand[0]+i*.055,hand[1],hand[2]],[hand[0]+i*.08,hand[1]-.23,hand[2]+.08],.046,blood,.014);
+      const stride = actor.display ? 0 : type === "bot" ? Math.sin((actor.stride ?? 0)*5+side*Math.PI/2)*.24*Number(Boolean(actor.moving)) :
+        Math.sin(time*8+side*1.6+actor.home.z)*.17;
+      if (spider) {
+        for (let leg = 0; leg < 4; leg++) {
+          const phase = (actor.stride ?? 0)*4.8 + (leg+(side === 1 ? 1 : 0))*Math.PI;
+          const step = actor.moving ? Math.sin(phase) : 0;
+          const spread = 1.04 + .14*Math.sin((leg+.5)*Math.PI/4);
+          const hip = [side*.38,1.08,-.14-leg*.29];
+          const knee = [side*spread,1.39, .13-leg*.53+step*.09];
+          const ankle = [side*(spread+.25),.37, .31-leg*.68+step*.18];
+          const foot = [side*(spread+.39),.045+Math.max(0,step)*.24,.39-leg*.72+step*.23];
+          limb(hip,knee,.125,body,.092);
+          oval(...knee,.099,.102,.099,body);
+          limb(knee,ankle,.092,tone(body,.82),.056);
+          limb(ankle,foot,.059,tone(body,.73),.023);
+        }
+        const swing = actor.attack === "cocoon" ? .22*Math.sin(phase*34+side) :
+          actor.moving ? Math.sin((actor.stride ?? 0)*4.8+side)*.12 : 0;
+        const elbow = [side*.53,1.13+.28*reach,.27+.26*reach];
+        const hand = [side*(.42-.10*reach),.73+.61*reach,.49+swing+.37*reach];
+        limb([side*.27,1.54,.18],elbow,.155,body,.109);
+        limb(elbow,hand,.119,body,.081);
+        oval(...hand,.113,.117,.102,[.43,.30,.23]);
+        for (let i=-1;i<=1;i++) {
+          const x = hand[0]+i*.055;
+          limb([x,hand[1]-.05,hand[2]+.031],[x,hand[1]-.15,hand[2]+.065],.032,body,.016);
+        }
+        continue;
+      }
+      if (ape) {
+        for (const fore of [true,false]) {
+          const step = fore ? stride : -stride;
+          const splay = fore ? .46 : .34;
+          const hip = [side*.26,torsoY,fore ? .14 : -.54];
+          const knee = [side*splay,fore ? .59 : .43,
+            (fore ? .44 : -.66)+step];
+          const restingZ = fore ? .73 : -.94;
+          const paw = [side*(splay+.08),.09+Math.max(0,step)*.32,restingZ+step*1.1];
+          const hand = actor.attack && fore ? [side*.34,headY-.11,.74] : paw;
+          limb(hip,knee,.19,body,.132);
+          oval(...knee,.128,.139,.129,body);
+          limb(knee,hand,.132,tone(body,.88),.083);
+          oval(...hand,.116,.093,.18,body);
+          for (let toe=-1; toe<=1; toe++) {
+            const toeX = hand[0]+toe*.061;
+            limb([toeX,hand[1],hand[2]+.057],[toeX,hand[1]-.061,hand[2]+.18],.036,tone(body,.82),.019);
+          }
+        }
+        continue;
+      }
+      if (!legless && (type === "miner" || type === "mannequin" || type === "bot")) {
+        const knee = [side*.18,.46,.05+stride*.6];
+        limb([side*.15,.83,0],knee,.154,body,.102);
+        oval(...knee,.106,.106,.106,body);
+        const lift = type === "bot" ? Math.max(0,stride)*.65 : 0;
+        limb(knee,[side*.19,.095+lift,stride],.116,body,.073);
+        oval(side*.19,.087+lift,stride+.063,.098,.087,.17,body);
+        if (type === "mannequin" && !actor.display) stain(knee,[.114,.114,.114],side*.61,-.08,.59,.5);
+      }
+      if (type === "mannequin" && !actor.display) continue;
+      const shoulder = [side*.29,torsoY+.21,0];
+      const elbow = [side*.51,torsoY-.06,stride];
+      if (type === "miner" && side === 1) {
+        const strike = actor.attack === "pick" ? Math.min(1,Math.max(0,(phase-.5)/.22)) : 0;
+        const raise = actor.attack === "pick" ? reach : 0;
+        const swinging = actor.attack === "pick";
+        const socket = swinging ? [.47-.35*strike,1.04+.76*raise-.36*strike,.37+.31*reach] :
+          [.48,.91,-.12+stride*.18];
+        const angle = swinging ? .5-.83*raise+1.6*strike : 3.87;
+        const length = swinging ? .72 : 1.26;
+        const tip = [socket[0],socket[1]+length*Math.cos(angle),socket[2]+length*Math.sin(angle)];
+        limb(shoulder,socket,.18,body,.104);
+        oval(...socket,.132,.102,.127,tone(blood,.70));
+        limb(socket,tip,.059,brass,.045);
+        const ferrule = [socket[0],socket[1]+.17*Math.cos(angle),socket[2]+.17*Math.sin(angle)];
+        limb(socket,ferrule,.104,iron,.076);
+        for (const s of [-1,1]) {
+          const edge = [tip[0]+s*.31,tip[1]+.035,tip[2]-.07];
+          limb(tip,edge,.10,[.61,.64,.65],.055);
+          limb(edge,[tip[0]+s*.46,swinging ? tip[1]-.14 : .026,tip[2]-.18],.056,[.65,.69,.70],0);
+        }
       }
     }
     if (type === "angel") {
