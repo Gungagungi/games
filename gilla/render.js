@@ -18,7 +18,7 @@ varying vec3 vView;
 varying float vMaterial;
 void main() {
   vec3 p = aPosition - uCamera;
-  if (uMirror > 0.0) p.x = 2.0*uMirror-aPosition.x-uCamera.x;
+  if (uMirror > 0.0) p.z = 2.0*uMirror-aPosition.z-uCamera.z;
   float right = uAngles.x * p.x - uAngles.y * p.z;
   float forward = uAngles.y * p.x + uAngles.x * p.z;
   float up = p.y * uAngles.z - forward * uAngles.w;
@@ -55,7 +55,7 @@ float noise(vec3 p) {
 }
 void main() {
   vec3 p = vWorld;
-  if (uMirror > 0.0 && p.x >= uMirror) discard;
+  if (uMirror > 0.0 && p.z <= uMirror) discard;
   float d = length(vView);
   float texture = .97 + .08 * noise(floor(p * 94.0));
   vec3 color = vColor * texture;
@@ -214,9 +214,9 @@ function makeRenderer(canvas) {
       mapChunks = [];
       mirror = level.mirror;
       if (mirror) {
-        const {x,z0,z1,height} = mirror;
+        const {z,x0,x1,bottom,height} = mirror;
         const surface = [];
-        mesh(surface).face([[x,0,z0],[x,0,z1],[x,height,z1],[x,height,z0]],[.16,.21,.23],[-1,0,0]);
+        mesh(surface).face([[x0,bottom,z],[x1,bottom,z],[x1,bottom+height,z],[x0,bottom+height,z]],[.16,.21,.23],[0,0,1]);
         mirrorCount = upload(mirrorBuffer,surface,gl.STATIC_DRAW);
       }
       const step = level.id === "maze" ? 8 : Math.max(1,level.width || 0,level.depth);
@@ -267,11 +267,11 @@ function makeRenderer(canvas) {
       gl.uniform1f(uniforms.Time, time % 120);
       gl.uniform3f(uniforms.Burst, burst?.x ?? 0, burst?.y ?? 0, burst?.z ?? 0);
       gl.uniform1f(uniforms.Power, burst ? 3.2*Math.max(0,(burst.life-1.10)/.30)**2 : 0);
-      const drawMap = eyeX => {
+      const drawMap = (eyeX, eyeZ = camera.z) => {
         bind(mapBuffer);
         for (const chunk of mapChunks) {
           const dx = Math.max(chunk.left-eyeX,0,eyeX-chunk.right);
-          const dz = Math.max(chunk.top-camera.z,0,camera.z-chunk.bottom);
+          const dz = Math.max(chunk.top-eyeZ,0,eyeZ-chunk.bottom);
           if (dx*dx+dz*dz < (range+3)**2) gl.drawArrays(gl.TRIANGLES,chunk.start,chunk.count);
         }
       };
@@ -289,8 +289,8 @@ function makeRenderer(canvas) {
         gl.stencilFunc(gl.EQUAL,1,1);
         gl.stencilOp(gl.KEEP,gl.KEEP,gl.KEEP);
         gl.clear(gl.DEPTH_BUFFER_BIT);
-        gl.uniform1f(uniforms.Mirror,mirror.x);
-        drawMap(2*mirror.x-camera.x);
+        gl.uniform1f(uniforms.Mirror,mirror.z);
+        drawMap(camera.x,2*mirror.z-camera.z);
         paint(liveBuffer,upload(liveBuffer,reflection,gl.DYNAMIC_DRAW));
         gl.uniform1f(uniforms.Mirror,0);
         gl.disable(gl.STENCIL_TEST);
@@ -608,6 +608,12 @@ function mapGeometry(level, left, top, right, bottom) {
     box(x,height-.25,z,maze ? 1.24 : .15,.045,mine ? .55 : 1.9,maze ? [1.6,1.57,1.31] : warm,3);
     if (maze) box(x,height-.284,z,.055,.025,1.9,[.24,.26,.22]);
   }
+  const mirror = level.mirror;
+  if (mirror && inside(mirror.x0+.1,mirror.z)) {
+    const {x0,x1,z,bottom,height} = mirror;
+    for (const x of [x0,x1]) box(x,bottom+height/2,z+.02,.11,height+.11,.12,iron);
+    for (const y of [bottom,bottom+height]) box((x0+x1)/2,y,z+.02,x1-x0,.11,.12,iron);
+  }
   return out;
 }
 
@@ -686,6 +692,10 @@ function objectModel(vertices, glassVertices, item, time) {
   const {box, gem, plane, oval, limb} = mesh(vertices);
   const {x,z,type} = item;
   const start = vertices.length, glassStart = glassVertices.length;
+  if (type === "displayDummy") {
+    characterModel(vertices,{...item,type:"mannequin",display:true,home:item,scale:1.04},time);
+    return;
+  }
   if (type === "glass") {
     for (const side of [-1,1]) box(x,1.66,z+side*1.46,.22,3.32,.10,iron);
     box(x,3.3,z,.22,.11,3.0,iron);
@@ -860,7 +870,7 @@ function characterModel(out, actor, time) {
   const phase = actor.phase ?? 0;
   const body = type === "griner" && actor.attack === "scream" && actor.color
     ? hex(actor.color).map(c=>c+(.48-c)*phase)
-    : type === "bot" ? hex(actor.color) : pale ? [.76,.74,.71] :
+    : type === "bot" ? hex(actor.color) : actor.display ? [.91,.90,.86] : pale ? [.76,.74,.71] :
     type === "baby" ? [.42,.21,.56] : simian ? [.29,.22,.21] : [.47,.48,.48];
   const headY = headHeight(type);
   const reach = actor.attack ? Math.min(1,phase/.34) : 0;
@@ -871,7 +881,8 @@ function characterModel(out, actor, time) {
   const spider = type === "spider";
   const torsoY = ape ? .79 : spider ? 1.28 : 1.13;
   const mimic = type === "mimic";
-  const legless = !spider && !ape && type !== "bot" && type !== "miner" && type !== "mannequin";
+  const armWalk = actor.armWalk || mimic;
+  const legless = actor.legless || armWalk || !spider && !ape && type !== "bot" && type !== "miner" && type !== "mannequin";
   const stain = ([x,y,z], [rx,ry,rz], angle, latitude, width, length) => {
     const surface = (a,b) => [x+rx*Math.sin(a)*Math.cos(b), y+ry*Math.sin(b), z+rz*Math.cos(a)*Math.cos(b)];
     const middle = surface(angle,latitude);
@@ -909,8 +920,8 @@ function characterModel(out, actor, time) {
     oval(0,torsoY,0,.34,.57,.25,body);
     oval(0,torsoY+.23,0,.4,.22,.24,body);
   }
-  if (legless) oval(0,.48,0,.27,.48,.23,body);
-  if (type !== "bot" && !ape && !spider) {
+  if (legless) oval(0,armWalk ? .57 : .48,armWalk ? -.16 : 0,.27,armWalk ? .33 : .48,.23,body);
+  if (!actor.display && type !== "bot" && !ape && !spider) {
     stain([0,torsoY,0],[.35,.59,.26],-.22,.08,1.08,.88);
     stain([0,torsoY,0],[.35,.59,.26],.64,-.53,.39,.45);
     stain([0,torsoY+.23,0],[.41,.23,.25],.89,.04,.32,.49);
@@ -1032,7 +1043,24 @@ function characterModel(out, actor, time) {
     }
   }
   for (const side of [-1,1]) {
-    const stride = type === "bot" ? Math.sin((actor.stride ?? 0)*5+side*Math.PI/2)*.24*Number(Boolean(actor.moving)) :
+    if (armWalk) {
+      const cycle = ((actor.stride ?? 0)*.95+(side === 1 ? .5 : 0))%1;
+      const swing = actor.moving ? (cycle < .6 ? .48-1.10*cycle/.6 : -.62+1.10*(cycle-.6)/.4) : .20;
+      const lift = actor.moving && cycle >= .6 ? .34*Math.sin(Math.PI*(cycle-.6)/.4) : 0;
+      const shoulder = [side*.31,torsoY+.19,.05];
+      const elbow = [side*.51,.65+lift*.46,swing*.48-.10];
+      const hand = [side*.48,.105+lift,swing];
+      if (actor.swimming) {
+        elbow[1] += .22;
+        hand[1] = .45+lift+swing*.35;
+        hand[0] += side*.28;
+      }
+      limb(shoulder,elbow,.19,body,.13);
+      limb(elbow,hand,.148,body,.096);
+      oval(...hand,.135,.105,.17,body);
+      continue;
+    }
+    const stride = actor.display ? 0 : type === "bot" ? Math.sin((actor.stride ?? 0)*5+side*Math.PI/2)*.24*Number(Boolean(actor.moving)) :
       Math.sin(time*8+side*1.6+actor.home.z)*.17;
     if (spider) {
       for (let leg = 0; leg < 4; leg++) {
@@ -1082,16 +1110,16 @@ function characterModel(out, actor, time) {
       }
       continue;
     }
-    if (type === "miner" || type === "mannequin" || type === "bot") {
+    if (!legless && (type === "miner" || type === "mannequin" || type === "bot")) {
       const knee = [side*.18,.46,.05+stride*.6];
       limb([side*.15,.83,0],knee,.154,body,.102);
       oval(...knee,.106,.106,.106,body);
       const lift = type === "bot" ? Math.max(0,stride)*.65 : 0;
       limb(knee,[side*.19,.095+lift,stride],.116,body,.073);
       oval(side*.19,.087+lift,stride+.063,.098,.087,.17,body);
-      if (type === "mannequin") stain(knee,[.114,.114,.114],side*.61,-.08,.59,.5);
+      if (type === "mannequin" && !actor.display) stain(knee,[.114,.114,.114],side*.61,-.08,.59,.5);
     }
-    if (type === "mannequin") continue;
+    if (type === "mannequin" && !actor.display) continue;
     const shoulder = [side*.29,torsoY+.21,0];
     const elbow = [side*.51,torsoY-.06,stride];
     if (type === "miner" && side === 1) {
@@ -1122,7 +1150,7 @@ function characterModel(out, actor, time) {
       limb(shoulder,elbow,.19,body,.126);
       limb(elbow,hand,.14,body,.094);
       oval(...hand,.123,.155,.132,body);
-      if (type !== "bot") stain(hand,[.133,.165,.142],side*.49,-.23,.84,.72);
+      if (type !== "bot" && !actor.display) stain(hand,[.133,.165,.142],side*.49,-.23,.84,.72);
       if (type === "griner") for (let i=-1;i<=1;i++) {
         limb([hand[0]+i*.055,hand[1],hand[2]],[hand[0]+i*.08,hand[1]-.23,hand[2]+.08],.046,blood,.014);
       }
