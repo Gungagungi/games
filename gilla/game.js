@@ -1539,7 +1539,8 @@ function draw() {
       vertices[i+2] = corpse.z+(y-.82*fade)*.65;
     }
   }
-  const {box,gem,limb,oval} = mesh(vertices);
+  const geometry = mesh(vertices);
+  const {box,gem,limb,oval} = geometry;
   for (const charge of charges) chargeModel(vertices,charge,time);
   for (const p of particles) {
     if (!p.smoke) gem(p.x,p.y,p.z,.025+p.life*.063,.035+p.life*.063,.043,p.color,p.life,p.glow ? 3 : 1);
@@ -1572,10 +1573,12 @@ function draw() {
   if (state === "playing") {
     const hunter = round.role === "griner";
     const color = hunter ? [.53,.51,.49] : hex(PALETTE[colorIndex][1]);
+    const skin = hunter ? null : survivorSkin(color);
     const bite = Math.sin(Math.PI*clamp(((round.biteUntil ?? 0)-time)/.46,0,1));
     const sin = Math.sin(camera.yaw), cos = Math.cos(camera.yaw);
     const pitchSin = Math.sin(camera.pitch), pitchCos = Math.cos(camera.pitch);
     const groundHands = !swimming && !bite;
+    const aspect = Math.min(1,canvas.width/canvas.height);
     const start = vertices.length;
     if (bite > 0) {
       // Les deux rangées de dents se referment dans le champ de vision.
@@ -1587,24 +1590,28 @@ function draw() {
     for (const side of [-1,1]) {
       if (groundHands && (side === -1 || !round.pick || hunter)) continue;
       const swing = side*player.swing;
-      const aspect = Math.min(1,canvas.width/canvas.height);
       const x = side*(.645*aspect-.18*bite-(swimming ? .12 : .04)*swing);
       const mining = side === 1 && round.pick && !reducedMotion.matches
         ? Math.sin(Math.PI*clamp((time-(round.minedAt ?? -1))/.28,0,1)) : 0;
       const y = -.532*aspect+.18*mining+(swimming ? .096 : .045)*swing+.16*bite;
       const z = .79+.22*mining+(swimming ? .26 : .10)*swing;
+      const shoulder = [side*.86*aspect,-.073*aspect,.42];
       const elbow = [side*.715*aspect,-.235*aspect,.59];
-      const wrist = [x,y+.084,z-.049];
-      const sleeve = tone(color,.83);
-      limb([side*.86*aspect,-.073*aspect,.42],elbow,.121,sleeve,.11);
-      oval(...elbow,.11,.11,.11,sleeve);
-      limb(elbow,wrist,.108,sleeve,.076);
-      oval(...wrist,.081,.079,.081,tone(color,.54));
-      oval(x,y,z,.086,.102,.088,color);
-      oval(x-side*.067,y+.009,z+.038,.039,.064,.043,color);
       if (hunter) {
+        const wrist = [x,y+.084,z-.049];
+        const sleeve = tone(color,.83);
+        limb(shoulder,elbow,.121,sleeve,.11);
+        oval(...elbow,.11,.11,.11,sleeve);
+        limb(elbow,wrist,.108,sleeve,.076);
+        oval(...wrist,.081,.079,.081,tone(color,.54));
+        oval(x,y,z,.086,.102,.088,color);
+        oval(x-side*.067,y+.009,z+.038,.039,.064,.043,color);
         for (let i=-1;i<=1;i++) limb([x+i*.042,y,z],[x+i*.054,y-.125+.24*bite,z+.11],.026,[.59,.08,.05],0);
-      } else if (side === 1 && round.pick) {
+        continue;
+      }
+      const holdingPick = side === 1 && Boolean(round.pick);
+      survivorArm(geometry,skin,shoulder,elbow,[x,y,z],side,.102,holdingPick);
+      if (holdingPick) {
         const metal = round.pick === "steel" ? [.59,.81,.95] : round.pick === "iron" ? [.72,.83,.88] : [1,.65,.16];
         const pivot = [x-.119,y+.281*aspect,z+.143];
         limb([x+.065,y-.15,z-.08],pivot,.026,brass,.022);
@@ -1615,28 +1622,29 @@ function draw() {
         }
       }
     }
-    for (let i=start; i<vertices.length; i+=10) {
-      const x = vertices[i], y = vertices[i+1], z = vertices[i+2];
-      const forward = z*pitchCos-y*pitchSin;
-      vertices[i] = camera.x+x*cos+forward*sin;
-      vertices[i+1] = camera.y+y*pitchCos+z*pitchSin;
-      vertices[i+2] = camera.z+forward*cos-x*sin;
-    }
+    const right = [cos,0,-sin];
+    placeCharacter(vertices,start,[camera.x,camera.y,camera.z],right,
+      [-sin*pitchSin,pitchCos,-cos*pitchSin],[sin*pitchCos,pitchSin,cos*pitchCos]);
     if (groundHands) {
-      const handPoint = (x,y,z) => [player.x+x*cos+z*sin,player.height+y,player.z+z*cos-x*sin];
+      const start = vertices.length;
       for (const side of [-1,1]) {
         if (side === 1 && round.pick && !hunter) continue;
         const {swing,lift} = armStep(player.step,player.moving && !reducedMotion.matches,side);
-        const elbow = handPoint(side*.52,.66+lift*.43,swing*.44);
-        const hand = handPoint(side*.46,.105+lift,swing);
-        limb(handPoint(side*.38,1.31,-.07),elbow,.14,tone(color,.83),.105);
+        const shoulder = [side*.38,1.31,-.07];
+        const elbow = [side*.52,.66+lift*.43,swing*.44];
+        const hand = [side*.46,.105+lift,swing];
+        if (skin) {
+          survivorArm(geometry,skin,shoulder,elbow,hand,side,.115);
+          continue;
+        }
+        limb(shoulder,elbow,.14,tone(color,.83),.105);
         limb(elbow,hand,.105,tone(color,.83),.078);
         oval(...hand,.116,.105,.116,color);
         for (let i=-1;i<=1;i++) {
-          const knuckle = handPoint(side*.46+i*.061,.058+lift,swing+.091);
-          oval(...knuckle,.038,.058,.042,tone(color,.79));
+          oval(side*.46+i*.061,.058+lift,swing+.091,.038,.058,.042,tone(color,.79));
         }
       }
+      placeCharacter(vertices,start,[player.x,player.height,player.z],right,[0,1,0],[sin,0,cos]);
     }
   }
   renderer.draw(camera,time,vertices,glass,bursts.at(-1),attacker,reflection);
