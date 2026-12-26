@@ -1149,7 +1149,11 @@ function chooseMonster() {
 function prepareChase() {
   if (round.role === "waiting") {
     for (const actor of level.actors) {
-      actor.x = actor.startX + (actor.endX-actor.startX)*Math.min(1,time/8);
+      const x = actor.startX + (actor.endX-actor.startX)*Math.min(1,time/8);
+      const moved = Math.abs(x-actor.x);
+      actor.x = x;
+      actor.moving = moved > 0;
+      actor.stride = (actor.stride ?? 0)+moved;
       if (time >= 8) actor.angle = Math.atan2(player.x-actor.x,player.z-actor.z);
     }
     if (time < DRAW_TIME) return false;

@@ -720,7 +720,7 @@ function objectModel(vertices, glassVertices, item, time) {
   const {x,z,type} = item;
   const start = vertices.length, glassStart = glassVertices.length;
   if (type === "displayDummy") {
-    characterModel(vertices,{...item,type:"mannequin",display:true,home:item,scale:1.04},time);
+    characterModel(vertices,{...item,type:"mannequin",display:true,home:item},time);
     return;
   }
   if (type === "glass") {
@@ -987,7 +987,7 @@ function characterModel(out, actor, time) {
     });
   } else {
     oval(0,headY,.072,.297,.346,.277,body);
-    if (type !== "bot") {
+    if (!actor.display && type !== "bot") {
       stain([0,headY,.072],[.306,.354,.287],-.83,-.4,.42,.52);
       stain([0,headY,.072],[.306,.354,.287],.62,.65,.31,.43);
     }
@@ -1155,9 +1155,16 @@ function characterModel(out, actor, time) {
         oval(side*.19,.087+lift,stride+.063,.098,.087,.17,body);
         if (type === "mannequin" && !actor.display) stain(knee,[.114,.114,.114],side*.61,-.08,.59,.5);
       }
-      if (type === "mannequin" && !actor.display) continue;
       const shoulder = [side*.29,torsoY+.21,0];
       const elbow = [side*.51,torsoY-.06,stride];
+      if (actor.display) {
+        const wrist = [side*.49,torsoY-.37,.03];
+        oval(...shoulder,.14,.15,.14,body);
+        limb(shoulder,elbow,.143,body,.104);
+        oval(...elbow,.106,.106,.106,body);
+        limb(elbow,wrist,.106,body,.072);
+        oval(wrist[0],wrist[1]-.06,wrist[2],.085,.134,.075,body);
+      }
       if (type === "miner" && side === 1) {
         const strike = actor.attack === "pick" ? Math.min(1,Math.max(0,(phase-.5)/.22)) : 0;
         const raise = actor.attack === "pick" ? reach : 0;
@@ -1229,23 +1236,28 @@ function characterModel(out, actor, time) {
   }
 }
 
-// Une spirale de soie se referme autour de la caméra avant la morsure.
+// Des tours de soie épais et des fils croisés se referment avant la morsure.
 function cocoonModel(out,camera,progress) {
   const {limb} = mesh(out);
-  const sin = Math.sin(camera.yaw), cos = Math.cos(camera.yaw);
   const radius = .72-.22*progress;
-  const silk = [.81,.78,.69];
-  const sample = t => {
-    const angle = 6*Math.PI*t;
-    const x = radius*Math.sin(angle);
-    const z = radius*Math.cos(angle);
-    return [camera.x+x*cos+z*sin, camera.y+.70-1.4*t, camera.z-x*sin+z*cos];
-  };
-  let previous = sample(0);
-  for (let i=1; i<=48 && (i-1)/48<progress; i++) {
-    const next = sample(Math.min(i/48,progress));
-    limb(previous,next,.018,silk,.018);
-    previous = next;
+  const strands = [
+    {turns:5, offset:0, radius, thickness:.061, color:[.96,.91,.79]},
+    {turns:5, offset:.58, radius:radius+.02, thickness:.026, color:[.80,.75,.66]},
+    {turns:-3, offset:1.9, radius:radius+.045, thickness:.034, color:[1,.97,.88]}
+  ];
+  for (const strand of strands) {
+    const sample = t => {
+      const angle = camera.yaw+strand.offset+strand.turns*2*Math.PI*t;
+      return [camera.x+strand.radius*Math.sin(angle), camera.y+.70-1.4*t,
+        camera.z+strand.radius*Math.cos(angle)];
+    };
+    const segments = Math.abs(strand.turns)*20;
+    let previous = sample(0);
+    for (let i=1; i<=segments && (i-1)/segments<progress; i++) {
+      const next = sample(Math.min(i/segments,progress));
+      limb(previous,next,strand.thickness,strand.color,strand.thickness);
+      previous = next;
+    }
   }
 }
 
