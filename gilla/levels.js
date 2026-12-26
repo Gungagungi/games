@@ -2,6 +2,8 @@
 
 const TILE = 3;
 const HITS_TO_KILL = 3;
+const CRYSTAL_HITS = 5;
+const MINE_PASSAGE_HEIGHT = 3.5;
 const DECK = 2.2;
 const STAIR_STEPS = 10;
 const WATER_SURFACE = 0;
@@ -63,7 +65,7 @@ const PALETTE = [
   ["Rouge", "#e32d32"]
 ];
 
-function makeLevel(id, versus = false) {
+function makeLevel(id, versus = false, mimic = false) {
   const size = id === "prison" ? [29, 19] : id === "mine" ? [53, 25] : [57, 49];
   const [width, depth] = size;
   const cells = Array.from({length: depth}, (_, row) => Array.from({length: width}, (_, col) =>
@@ -81,14 +83,14 @@ function makeLevel(id, versus = false) {
     return item;
   };
   const actor = (type, col, row, detail = {}) => {
-    level.actors.push({type, active: true, health: HITS_TO_KILL, angle: -Math.PI / 2, home: point(col, row),
+    level.actors.push({type, y:floorAt(level,center(col),center(row)), active: true, health: HITS_TO_KILL, angle: -Math.PI / 2, home: point(col, row),
       ...point(col, row), ...CREATURES[type], ...detail});
   };
   const survivors = positions => {
-    const names = ["Lina","Noé","Sam","Jade","Milo","Zoé","Axel"];
+    const names = ["Lina","Noé","Sam","Jade","Milo","Zoé","Axel","Inès","Sacha","Nina","Léo","Emma","Hugo","Maya","Tom","Aya","Adam","Iris","Lou","Romy","Eli","Nora"];
     positions.forEach(({startX,endX,z},i) => {
       actor("bot",Math.floor(endX/TILE),Math.floor(z/TILE),{
-        nickname:names[i], color:PALETTE[i][1], x:startX, z, y:floorAt(level,startX,z),
+        nickname:mimic ? undefined : names[i], color:PALETTE[i%PALETTE.length][1], stamina:1, jump:0, vy:0, x:startX, z, y:floorAt(level,startX,z),
         angle:Math.PI/2, startX, endX
       });
     });
@@ -148,14 +150,16 @@ function makeLevel(id, versus = false) {
       object("shop", 12, 15);
       object("shop", 21, 14);
     }
+    level.mirror = {x:28*TILE-.024, z0:6*TILE, z1:13*TILE, height:level.height};
     object("lift", 27, 9, {x: center(27) + .98});
     if (versus) {
       for (const item of level.objects) {
         if (item.type === "glass" || item.type === "button") item.open = true;
         if (item.type === "door") Object.assign(item,{open:true,lift:3.46});
       }
-      survivors([[4,8],[4,10],[5,9],[5,7],[5,11],[6,8],[6,10]].map(([col,row]) =>
-        ({startX:center(col)-1.1,endX:center(col),z:center(row)})));
+      survivors([7,8,9,10,11].flatMap(row => [4,5,6,7].map(col => [col,row]))
+        .concat([[8,8],[8,10]]).map(([col,row]) =>
+          ({startX:center(col)-1.1,endX:center(col),z:center(row)})));
     } else {
       actor("griner", 17, 7);
       actor("baby", 16, 15);
@@ -182,6 +186,10 @@ function makeLevel(id, versus = false) {
     paint(36,3,14,19,".");
     paint(39,1,9,23,".");
     paint(50,9,2,7,".");
+    for (const [col,row,length,turn] of [[30,4,6,1],[29,20,7,-1],[50,5,2,1],[50,19,2,-1]]) {
+      paint(col,row,length,1,"t");
+      paint(col,row+turn,1,1,"t");
+    }
     level.waterSurface = cells.flatMap((row,z) => row.flatMap((tile,x) => tile === "~" ? [point(x,z)] : []));
     level.basinLights = [[9,12,-.35],[18,12,-.35],[26,12,-.35],[35,12,-.35],
       [10,10,-3],[17,14,-3],[27,8,-3],[34,15,-3]].map(([col,row,y]) => ({...point(col,row),y}));
@@ -189,8 +197,10 @@ function makeLevel(id, versus = false) {
     object("shop", 5, 11);
     object("shop", 23, 12);
     object("shop", 37, 13);
-    paint(51, 12, 1, 1, "O");
-    object("hole", 51, 12);
+    if (!mimic) {
+      paint(51, 12, 1, 1, "O");
+      object("hole", 51, 12);
+    }
     const crystalColors = [[.24,.90,1],[.77,.35,1],[1,.40,.65],[.42,1,.65],[1,.71,.22],[.40,.53,1]];
     const deposit = (col,row,index,mount,direction) => object("crystal",col,row,{
       scale:2.6+(index%4)*.52, color:crystalColors[index%crystalColors.length], mount, direction
@@ -207,7 +217,19 @@ function makeLevel(id, versus = false) {
       if (row === 3 || row === 20) deposit(36,row,cluster++,"wall",[1,0]);
     }
     for (const [col,row] of [[37,5],[41,19],[45,6],[47,18],[48,14]]) deposit(col,row,cluster++,"ground");
-    actor("miner", 50, 12, {angle:-Math.PI/2});
+    for (const [col,row] of [[30,5],[31,4],[33,4],[35,4],[29,19],[30,20],[32,20],[35,20],
+      [50,5],[51,5],[50,6],[50,19],[51,19],[50,18]]) {
+      deposit(col,row,cluster++,"ground").scale = 1.65;
+    }
+    if (mimic) {
+      level.spawn = {...point(38,12), yaw:Math.PI/2};
+      survivors(Array.from({length:22},(_,i) => {
+        const col = 39+i%4*2, row = 6+Math.floor(i/4)*2;
+        return {startX:center(col),endX:center(col),z:center(row)};
+      }));
+    } else {
+      actor("miner", 50, 12, {angle:-Math.PI/2});
+    }
     lights([4,7], [7,12,17]);
     lights([21,24], [8,12,16]);
     lights([38,44,49], [6,12,18]);
@@ -217,9 +239,9 @@ function makeLevel(id, versus = false) {
     level.spawn = {...point(1, 12), yaw: Math.PI / 2};
     makeBackrooms(level, paint, versus);
     if (versus) {
-      survivors([-2,-1,0,1,2,-1,1].map((lane,i) => {
-        const endX = i >= 5 ? center(3) : center(6) - Math.abs(lane)*2.1;
-        return {startX:endX-2.5,endX,z:center(12+lane)};
+      survivors(Array.from({length:22},(_,i) => {
+        const endX = center(2+i%4);
+        return {startX:endX-.85,endX,z:center(10+Math.floor(i/4))};
       }));
     } else {
       object("shop", 3, 14);
@@ -250,6 +272,7 @@ function makeBackrooms(level, paint, versus) {
   const links = [];
   level.furniture = new Map();
   level.roomStops = [];
+  level.floatingFurniture = [];
   const furnish = (col,row,kind,turned = false) => {
     const sizes = {chair:[.62,.68],desk:[2.24,1.54],cabinet:[1.24,.74]};
     const [width,depth] = sizes[kind];
@@ -264,6 +287,9 @@ function makeBackrooms(level, paint, versus) {
     const x = col*spacing, z = row*spacing;
     const index = row*columns+col;
     level.roomStops.push({col:x+1,row:z+1,...point(x+1,z+1)});
+    for (const [dx,dz,kind,y] of [[2.3,2.1,"ladder",2.4],[5.7,2.2,"chair",2.9],[5.7,5.7,"desk",2.5]]) {
+      level.floatingFurniture.push({x:(x+dx)*TILE,z:(z+dz)*TILE,kind,y,turned:index%2===0,style:index%4});
+    }
     const classroom = versus && col === 0 && row === 1;
     if (col+1 < columns) links.push({index,next:index+1,x:x+spacing,z:z+1+Math.floor(random()*5),w:1,d:2});
     if (row+1 < rows) links.push({index,next:index+columns,x:x+1+Math.floor(random()*5),z:z+spacing,w:2,d:1});
