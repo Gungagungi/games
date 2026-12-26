@@ -892,6 +892,28 @@ function armStep(stride, moving, side) {
   return {swing:.65-.6/.95*(1-cycle)/.4,lift:.30*Math.sin(Math.PI*(cycle-.6)/.4)};
 }
 
+function jumpArms(elapsed) {
+  const ease = progress => {
+    const t = Math.min(1,Math.max(0,progress));
+    return t*t*(3-2*t);
+  };
+  const thrust = ease((elapsed-.11)/.17);
+  return {
+    bend:ease(elapsed/.11)*(1-thrust),
+    extend:thrust*(1-ease((elapsed-.36)/.27))
+  };
+}
+
+function poseJumpArm(elbow, hand, side, {bend,extend}) {
+  const rest = 1-bend-extend;
+  elbow[0] = elbow[0]*rest+side*(.60*bend+.49*extend);
+  elbow[1] = elbow[1]*rest+.88*bend+1.15*extend;
+  elbow[2] = elbow[2]*rest+.53*bend+.58*extend;
+  hand[0] = hand[0]*rest+side*(.37*bend+.43*extend);
+  hand[1] = hand[1]*rest+1.215*bend+1.175*extend;
+  hand[2] = hand[2]*rest+.64*bend+1.20*extend;
+}
+
 function characterModel(out, actor, time) {
   const offset = out.length;
   const {box, gem, face, oval, limb} = mesh(out);
@@ -1109,6 +1131,7 @@ function characterModel(out, actor, time) {
         hand[1] = .45+lift+swing*.35;
         hand[0] += side*.28;
       }
+      if (actor.jumpArms) poseJumpArm(elbow,hand,side,actor.jumpArms);
       limb(shoulder,elbow,.19,body,.13);
       limb(elbow,hand,.148,body,.096);
       oval(...hand,.135,.105,.17,body);

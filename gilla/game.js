@@ -867,7 +867,10 @@ function walk(dt) {
     player.velocity = 0;
   }
   if (taps.has("Space") && player.height === floor && !swimming && round.role !== "griner" &&
-      tileAt(level,player.x,player.z) !== "t") player.velocity = 4.65;
+      tileAt(level,player.x,player.z) !== "t") {
+    player.velocity = 4.65;
+    player.jumpStartedAt = time;
+  }
   if (!swimming && (player.height > floor || player.velocity > 0)) {
     player.velocity -= dt*12.7;
     player.height = Math.max(floor,player.height+player.velocity*dt);
@@ -930,6 +933,9 @@ function walk(dt) {
   player.swing += (amplitude-player.swing)*Math.min(1,dt*14);
   const ground = tileAt(level,player.x,player.z);
   if (level.id === "mine") player.swimming = isWater(ground);
+  if (player.jumpStartedAt !== undefined && (player.swimming || player.height === floorAt(level,player.x,player.z))) {
+    player.jumpStartedAt = undefined;
+  }
   if (ground === "!" && player.height < .16) die(null);
   if (ground === "O" && player.height < .16) interact(level.objects.find(item => item.type === "hole"));
 }
@@ -1477,6 +1483,8 @@ function positionLabel(actor,camera,placed) {
 function draw() {
   const vertices = [], glass = [], attacker = [];
   const swimming = waterAt(level,player.x,player.z);
+  const jump = state === "playing" && !reducedMotion.matches && player.jumpStartedAt !== undefined
+    ? jumpArms(time-player.jumpStartedAt) : null;
   const bob = reducedMotion.matches ? 0 : Math.sin(player.step*Math.PI)*.036;
   const camera = {...player, y:1.64 + player.height + bob};
   camera.submerged = swimming && camera.y < WATER_SURFACE;
@@ -1567,7 +1575,7 @@ function draw() {
     characterModel(reflection,{legless:true,swimming,type:round.role === "griner" ? "griner" : "bot",
       x:player.x,y:player.height,z:player.z,home:player,angle:player.yaw,
       scale:.85,color:PALETTE[colorIndex][1],hat:round.hat,goggles:round.goggles,mask:round.mask,
-      moving:Math.abs(player.swing)>.03,stride:player.step},time);
+      moving:Math.abs(player.swing)>.03,stride:player.step,jumpArms:jump},time);
   }
   if (state === "playing") {
     const hunter = round.role === "griner";
@@ -1576,6 +1584,9 @@ function draw() {
     const sin = Math.sin(camera.yaw), cos = Math.cos(camera.yaw);
     const pitchSin = Math.sin(camera.pitch), pitchCos = Math.cos(camera.pitch);
     const groundHands = !swimming && !bite;
+    const aspect = Math.min(1,canvas.width/canvas.height);
+    const bend = jump?.bend ?? 0;
+    const extend = jump?.extend ?? 0;
     const start = vertices.length;
     if (bite > 0) {
       // Les deux rangées de dents se referment dans le champ de vision.
@@ -1587,13 +1598,12 @@ function draw() {
     for (const side of [-1,1]) {
       if (groundHands && (side === -1 || !round.pick || hunter)) continue;
       const swing = side*player.swing;
-      const aspect = Math.min(1,canvas.width/canvas.height);
-      const x = side*(.645*aspect-.18*bite-(swimming ? .12 : .04)*swing);
+      const x = side*(.645*aspect-.18*bite-(swimming ? .12 : .04)*swing-(.24*bend+.14*extend)*aspect);
       const mining = side === 1 && round.pick && !reducedMotion.matches
         ? Math.sin(Math.PI*clamp((time-(round.minedAt ?? -1))/.28,0,1)) : 0;
-      const y = -.532*aspect+.18*mining+(swimming ? .096 : .045)*swing+.16*bite;
-      const z = .79+.22*mining+(swimming ? .26 : .10)*swing;
-      const elbow = [side*.715*aspect,-.235*aspect,.59];
+      const y = -.532*aspect+.18*mining+(swimming ? .096 : .045)*swing+.16*bite+(.34*bend+.29*extend)*aspect;
+      const z = .79+.22*mining+(swimming ? .26 : .10)*swing-.12*bend+.48*extend;
+      const elbow = [side*(.715+.05*bend-.10*extend)*aspect,(-.235+.13*extend)*aspect,.59+.14*bend+.26*extend];
       const wrist = [x,y+.084,z-.049];
       const sleeve = tone(color,.83);
       limb([side*.86*aspect,-.073*aspect,.42],elbow,.121,sleeve,.11);
@@ -1627,13 +1637,23 @@ function draw() {
       for (const side of [-1,1]) {
         if (side === 1 && round.pick && !hunter) continue;
         const {swing,lift} = armStep(player.step,player.moving && !reducedMotion.matches,side);
-        const elbow = handPoint(side*.52,.66+lift*.43,swing*.44);
-        const hand = handPoint(side*.46,.105+lift,swing);
-        limb(handPoint(side*.38,1.31,-.07),elbow,.14,tone(color,.83),.105);
-        limb(elbow,hand,.105,tone(color,.83),.078);
-        oval(...hand,.116,.105,.116,color);
+        const elbow = [side*.52,.66+lift*.43,swing*.44];
+        const hand = [side*.46,.105+lift,swing];
+        if (jump) {
+          poseJumpArm(elbow,hand,side,jump);
+          const narrow = (1-aspect)*(bend+extend);
+          elbow[0] *= 1-narrow;
+          hand[0] *= 1-narrow;
+          elbow[2] += .28*narrow;
+          hand[2] += .62*narrow;
+        }
+        const worldElbow = handPoint(...elbow);
+        const worldHand = handPoint(...hand);
+        limb(handPoint(side*.38,1.31,-.07),worldElbow,.14,tone(color,.83),.105);
+        limb(worldElbow,worldHand,.105,tone(color,.83),.078);
+        oval(...worldHand,.116,.105,.116,color);
         for (let i=-1;i<=1;i++) {
-          const knuckle = handPoint(side*.46+i*.061,.058+lift,swing+.091);
+          const knuckle = handPoint(hand[0]+i*.061,hand[1]-.047,hand[2]+.091);
           oval(...knuckle,.038,.058,.042,tone(color,.79));
         }
       }
