@@ -1317,6 +1317,12 @@ function characterModel(out, actor, time) {
           limb(tip,edge,.10,[.61,.64,.65],.055);
           limb(edge,[tip[0]+s*.46,swinging ? tip[1]-.14 : .026,tip[2]-.18],.056,[.65,.69,.70],0);
         }
+      } else if (type === "miner") {
+        const hand = [side*.55,torsoY-.44,stride*1.3+.06];
+        limb(shoulder,elbow,.18,body,.13);
+        oval(...elbow,.134,.139,.134,body);
+        limb(elbow,hand,.137,tone(body,.88),.096);
+        oval(...hand,.132,.102,.127,tone(body,.83));
       }
     }
     if (type === "angel") {
