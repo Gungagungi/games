@@ -373,16 +373,18 @@ function mesh(out) {
       face([shift(a,n,r),shift(a,m,r),shift(b,m,end),shift(b,n,end)],color,n);
     }
   }
-  function oval(x,y,z,rx,ry,rz,color,material=0) {
+  function oval(x,y,z,rx,ry,rz,color,material=0,segments=12) {
     const start = out.length;
-    const ring = angle => Array.from({length:12},(_,i) => [
-      x+rx*Math.cos(angle)*Math.cos(i*Math.PI/6), y+ry*Math.sin(angle),
-      z+rz*Math.cos(angle)*Math.sin(i*Math.PI/6)]);
+    const bands = segments/2;
+    const step = 2*Math.PI/segments;
+    const ring = angle => Array.from({length:segments},(_,i) => [
+      x+rx*Math.cos(angle)*Math.cos(i*step), y+ry*Math.sin(angle),
+      z+rz*Math.cos(angle)*Math.sin(i*step)]);
     let low = ring(-Math.PI/2);
-    for (let j=1;j<=6;j++) {
-      const high = ring((j-3)*Math.PI/6);
-      for (let i=0;i<12;i++) {
-        const k = (i+1)%12;
+    for (let j=1;j<=bands;j++) {
+      const high = ring((j-bands/2)*step);
+      for (let i=0;i<segments;i++) {
+        const k = (i+1)%segments;
         face([low[i],low[k],high[k],high[i]],color,[0,0,0],material);
       }
       low = high;
@@ -914,9 +916,85 @@ function poseJumpArm(elbow, hand, side, {bend,extend}) {
   hand[2] = hand[2]*rest+.64*bend+1.20*extend;
 }
 
+// Le pelage et les mains des survivants servent aussi à la vue subjective.
+function survivorSkin(color) {
+  return {
+    fur:color,
+    shade:tone(color,.72),
+    crest:tone(color,1.14),
+    skin:color.map((channel,i) => channel*.28+[.16,.145,.13][i])
+  };
+}
+
+function survivorBody({oval,limb}, skin, torsoY, headY, legless) {
+  oval(0,torsoY-.06,-.075,.32,legless ? .57 : .49,.27,skin.shade);
+  oval(0,torsoY+.21,-.055,.46,.32,.30,skin.fur);
+  oval(0,torsoY+.135,.192,.254,.305,.114,skin.skin);
+  limb([0,torsoY+.34,-.063],[0,headY-.11,.048],.25,skin.shade,.21);
+}
+
+function survivorHead({oval,gem}, skin, y, {goggles,mask}) {
+  const detail = (x,dy,z,rx,ry,rz,color,material=0) => oval(x,y+dy,z,rx,ry,rz,color,material,8);
+  detail(0,.024,.04,.323,.318,.288,skin.fur);
+  for (const side of [-1,1]) {
+    detail(side*.298,.027,.045,.095,.123,.082,skin.shade);
+    detail(side*.341,.034,.093,.048,.075,.028,skin.skin);
+    gem(side*.264,y-.078,.07,.092,.174,.146,skin.crest,.32);
+  }
+  gem(0,y+.257,.032,.17,.137,.218,skin.crest,.23);
+  detail(0,-.045,.228,.247,.188,.104,skin.shade);
+  if (!goggles) {
+    for (const side of [-1,1]) {
+      detail(side*.118,.061,.30,.087,.067,.039,[.09,.076,.064]);
+      detail(side*.112,.06,.336,.042,.038,.016,[.88,.59,.30],3);
+      detail(side*.107,.059,.350,.019,.027,.009,[.046,.029,.019]);
+    }
+  }
+  if (!mask) {
+    detail(0,-.091,.296,.194,.115,.106,skin.skin);
+    detail(0,-.036,.371,.095,.041,.045,tone(skin.skin,.69));
+    for (const side of [-1,1]) detail(side*.038,-.041,.41,.023,.013,.012,[.12,.09,.07]);
+    detail(0,-.124,.386,.124,.015,.013,tone(skin.skin,.48));
+  }
+}
+
+function survivorArm({oval,limb,gem}, skin, shoulder, elbow, palm, side, size, grip=false) {
+  const [x,y,z] = palm;
+  const forearm = tone(skin.fur,.87);
+  oval(...shoulder,size*1.39,size*1.55,size*1.33,skin.fur,0,8);
+  limb(shoulder,elbow,size*1.30,skin.fur,size*.89);
+  oval(...elbow,size*1.04,size*1.15,size*1.04,forearm,0,8);
+  limb(elbow,palm,size*.92,forearm,size*.74);
+  oval(x,y,z,size*1.06,size*.77,size*.97,skin.skin,0,8);
+  for (let finger=0; finger<4; finger++) {
+    const fx = x+side*(finger-1.5)*size*.42;
+    const fz = z+size*(.6-Math.abs(finger-1.5)*.11);
+    const knuckle = [fx,y-size*.31,fz+size*.46];
+    const tip = [fx,y-size*(grip ? 1.03 : .63),fz+size*(grip ? .34 : .56)];
+    limb([fx,y,fz],knuckle,size*.25,skin.skin,size*.23);
+    limb(knuckle,tip,size*.23,tone(skin.skin,.82),size*.17);
+    gem(...tip,size*.17,size*.14,size*.17,tone(skin.skin,.82));
+  }
+  const thumb = [x-side*size*1.1,y-size*.53,z+size*.53];
+  limb([x-side*size*.65,y+size*.13,z],thumb,size*.34,skin.skin,size*.23);
+  gem(...thumb,size*.23,size*.24,size*.23,skin.skin);
+}
+
+function placeCharacter(out, offset, origin, right, up, forward, scale=1) {
+  for (let i=offset; i<out.length; i+=10) {
+    const x = out[i], y = out[i+1], z = out[i+2];
+    const nx = out[i+6], ny = out[i+7], nz = out[i+8];
+    for (let axis=0; axis<3; axis++) {
+      out[i+axis] = origin[axis]+(x*right[axis]+y*up[axis]+z*forward[axis])*scale;
+      out[i+6+axis] = nx*right[axis]+ny*up[axis]+nz*forward[axis];
+    }
+  }
+}
+
 function characterModel(out, actor, time) {
   const offset = out.length;
-  const {box, gem, face, oval, limb} = mesh(out);
+  const geometry = mesh(out);
+  const {box, gem, face, oval, limb} = geometry;
   const type = actor.type;
   const pale = type === "angel" || type === "mannequin";
   const simian = ["baby","ape","miner","spider"].includes(type);
@@ -928,6 +1006,7 @@ function characterModel(out, actor, time) {
     ? hex(actor.color).map(c=>c+(.48-c)*phase)
     : type === "bot" ? hex(actor.color) : actor.display ? [.91,.90,.86] : pale ? [.76,.74,.71] :
     type === "baby" ? [.42,.21,.56] : simian ? [.29,.22,.21] : [.47,.48,.48];
+  const survivor = type === "bot" ? survivorSkin(body) : null;
   const headY = headHeight(type);
   const reach = actor.attack ? Math.min(1,phase/.34) : 0;
   const open = actor.attack === "scream" ? Math.min(1,Math.max(0,(phase-.28)*9)) :
@@ -960,7 +1039,9 @@ function characterModel(out, actor, time) {
       face([inner,outer,nextOuter,nextInner],color,normal,1);
     });
   };
-  if (spider) {
+  if (survivor) {
+    survivorBody(geometry,survivor,torsoY,headY,legless);
+  } else if (spider) {
     const shell = [.21,.15,.13];
     oval(0,.99,-.92,.68,.51,.84,shell);
     oval(0,1.08,-.14,.46,.34,.52,tone(shell,1.12));
@@ -980,7 +1061,7 @@ function characterModel(out, actor, time) {
     oval(0,torsoY,0,.34,.57,.25,body);
     oval(0,torsoY+.23,0,.4,.22,.24,body);
   }
-  if (legless && !knuckleWalk && !mimic && type !== "griner") oval(0,.57,-.16,.27,.33,.23,body);
+  if (legless && !survivor && !mimic && type !== "griner") oval(0,.57,-.16,.27,.33,.23,body);
   if (!actor.display && type !== "bot" && !ape && !spider) {
     stain([0,torsoY,0],[.35,.59,.26],-.22,.08,1.08,.88);
     stain([0,torsoY,0],[.35,.59,.26],.64,-.53,.39,.45);
@@ -988,7 +1069,9 @@ function characterModel(out, actor, time) {
     stain([0,torsoY,0],[.35,.59,.26],2.96,.14,.6,.57);
   }
   const headStart = out.length;
-  if (type === "griner") {
+  if (survivor) {
+    survivorHead(geometry,survivor,headY,actor);
+  } else if (type === "griner") {
     oval(0,headY+.095,.07,.399,.43,.34,body);
     // Éclats du masque autour du point d’impact, avec des arêtes dédoublées.
     const impact = [-.096,.195,.437];
@@ -1046,12 +1129,12 @@ function characterModel(out, actor, time) {
     oval(0,headY-.116,.305,.205,.135,.107,[.48,.57,.55]);
     for (const side of [-1,1]) oval(side*.092,headY-.136,.40,.048,.048,.021,iron);
   }
-  if (type !== "mannequin" && type !== "griner" && !mimic && !actor.goggles) {
+  if (type !== "bot" && type !== "mannequin" && type !== "griner" && !mimic && !actor.goggles) {
     for (const side of [-1,1]) {
-      const pupil = type === "bot" ? [.67,.84,.9] : type === "baby" ? (side === 1 ? [.85,.61,.8] : [.55,.19,.3]) : dark;
+      const pupil = type === "baby" ? (side === 1 ? [.85,.61,.8] : [.55,.19,.3]) : dark;
       const eyeZ = type === "baby" ? .374+side*.045 : .34;
       if (type === "baby") box(side*.106,headY+.077,eyeZ-.05,.15,.14,.092,dark);
-      oval(side*.106,headY+.077,eyeZ-.018,.061,.055,.039,pupil,type === "bot" ? 3 : 0);
+      oval(side*.106,headY+.077,eyeZ-.018,.061,.055,.039,pupil);
       if (type === "angel") stain([0,headY,.072],[.306,.354,.287],side*.37,-.14,.11,.4);
       if (simian) gem(side*.265,headY,.075,.11,.14,.09,body);
     }
@@ -1131,7 +1214,11 @@ function characterModel(out, actor, time) {
         hand[1] = .45+lift+swing*.35;
         hand[0] += side*.28;
       }
-      if (actor.jumpArms) poseJumpArm(elbow,hand,side,actor.jumpArms);
+      if (survivor) {
+        if (actor.jumpArms) poseJumpArm(elbow,hand,side,actor.jumpArms);
+        survivorArm(geometry,survivor,shoulder,elbow,hand,side,.135);
+        continue;
+      }
       limb(shoulder,elbow,.19,body,.13);
       limb(elbow,hand,.148,body,.096);
       oval(...hand,.135,.105,.17,body);
@@ -1201,6 +1288,8 @@ function characterModel(out, actor, time) {
       }
       const shoulder = [side*.29,torsoY+.21,0];
       const elbow = [side*.51,torsoY-.06,stride];
+      if (survivor) survivorArm(geometry,survivor,shoulder,elbow,
+        [side*.48,torsoY-.42,stride*1.2],side,.126);
       if (actor.display) {
         const wrist = [side*.49,torsoY-.37,.03];
         oval(...shoulder,.14,.15,.14,body);
@@ -1268,16 +1357,7 @@ function characterModel(out, actor, time) {
   const forward = actor.surface?.forward ?? [sin,0,cos];
   const right = [up[1]*forward[2]-up[2]*forward[1],up[2]*forward[0]-up[0]*forward[2],
     up[0]*forward[1]-up[1]*forward[0]];
-  const scale = actor.scale;
-  const origin = [actor.x,actor.y ?? 0,actor.z];
-  for (let i=offset; i<out.length; i+=10) {
-    const x = out[i], y = out[i+1], z = out[i+2];
-    const nx = out[i+6], ny = out[i+7], nz = out[i+8];
-    for (let axis=0; axis<3; axis++) {
-      out[i+axis] = origin[axis]+(x*right[axis]+y*up[axis]+z*forward[axis])*scale;
-      out[i+6+axis] = nx*right[axis]+ny*up[axis]+nz*forward[axis];
-    }
-  }
+  placeCharacter(out,offset,[actor.x,actor.y ?? 0,actor.z],right,up,forward,actor.scale);
 }
 
 // Des tours de soie épais et des fils croisés se referment avant la morsure.
