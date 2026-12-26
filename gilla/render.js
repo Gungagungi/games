@@ -10,6 +10,7 @@ uniform vec3 uCamera;
 uniform vec4 uAngles;
 uniform vec2 uProjection;
 uniform vec2 uRoll;
+uniform float uMirror;
 varying vec3 vWorld;
 varying vec3 vColor;
 varying vec3 vNormal;
@@ -17,6 +18,7 @@ varying vec3 vView;
 varying float vMaterial;
 void main() {
   vec3 p = aPosition - uCamera;
+  if (uMirror > 0.0) p.x = 2.0*uMirror-aPosition.x-uCamera.x;
   float right = uAngles.x * p.x - uAngles.y * p.z;
   float forward = uAngles.y * p.x + uAngles.x * p.z;
   float up = p.y * uAngles.z - forward * uAngles.w;
@@ -42,6 +44,7 @@ uniform float uMaze;
 uniform float uSubmerged;
 uniform vec3 uBasins[8];
 uniform float uMine;
+uniform float uMirror;
 varying vec3 vWorld;
 varying vec3 vColor;
 varying vec3 vNormal;
@@ -52,6 +55,7 @@ float noise(vec3 p) {
 }
 void main() {
   vec3 p = vWorld;
+  if (uMirror > 0.0 && p.x >= uMirror) discard;
   float d = length(vView);
   float texture = .97 + .08 * noise(floor(p * 94.0));
   vec3 color = vColor * texture;
@@ -147,11 +151,16 @@ void main() {
     lit = mix(lit*vec3(.44,.94,1.08) + caustic*vec3(.025,.13,.16),waterFog,
       1.0-exp(-d*.045));
   }
+  if (vMaterial > 10.0) {
+    alpha = min(.43,(vMaterial-10.0)*.43);
+    lit *= .88+.25*noise(p*6.0);
+  }
+  if (uMirror > 0.0) lit *= vec3(.73,.86,.92);
   gl_FragColor = vec4(lit, alpha);
 }`;
 
 function makeRenderer(canvas) {
-  const gl = canvas.getContext("webgl", {alpha: false, antialias: true});
+  const gl = canvas.getContext("webgl", {alpha: false, antialias: true, stencil: true});
   if (!gl) return null;
   const program = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertexSource], [gl.FRAGMENT_SHADER, fragmentSource]]) {
@@ -167,12 +176,14 @@ function makeRenderer(canvas) {
   gl.useProgram(program);
   const fields = [["aPosition", 3, 0], ["aColor", 3, 3], ["aNormal", 3, 6], ["aMaterial", 1, 9]]
     .map(([name, count, offset]) => [gl.getAttribLocation(program, name), count, offset]);
-  const uniforms = Object.fromEntries(["Camera", "Angles", "Projection", "Roll", "Fog", "Ambient", "Range", "Time", "Burst", "Power", "Maze", "Submerged", "Mine"]
+  const uniforms = Object.fromEntries(["Camera", "Angles", "Projection", "Roll", "Fog", "Ambient", "Range", "Time", "Burst", "Power", "Maze", "Submerged", "Mine", "Mirror"]
     .map(name => [name, gl.getUniformLocation(program, "u" + name)]));
   const basinsUniform = gl.getUniformLocation(program, "uBasins[0]");
   const mapBuffer = gl.createBuffer();
   const liveBuffer = gl.createBuffer();
   const glassBuffer = gl.createBuffer();
+  const mirrorBuffer = gl.createBuffer();
+  let mirror, mirrorCount;
   gl.enable(gl.DEPTH_TEST);
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   let mapChunks = [];
@@ -201,6 +212,13 @@ function makeRenderer(canvas) {
   return {
     load(level) {
       mapChunks = [];
+      mirror = level.mirror;
+      if (mirror) {
+        const {x,z0,z1,height} = mirror;
+        const surface = [];
+        mesh(surface).face([[x,0,z0],[x,0,z1],[x,height,z1],[x,height,z0]],[.16,.21,.23],[-1,0,0]);
+        mirrorCount = upload(mirrorBuffer,surface,gl.STATIC_DRAW);
+      }
       const step = level.id === "maze" ? 8 : Math.max(1,level.width || 0,level.depth);
       let total = 0;
       for (let row=0; row<level.depth; row+=step) for (let col=0; col<level.width; col+=step) {
@@ -223,7 +241,7 @@ function makeRenderer(canvas) {
       fog = level.fog;
       range = level.range;
     },
-    draw(camera, time, vertices, glass, burst, attacker) {
+    draw(camera, time, vertices, glass, burst, attacker, reflection) {
       const ratio = Math.min(window.devicePixelRatio || 1, 1.5, 1440 / Math.max(1, canvas.clientWidth));
       const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
       const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
@@ -233,7 +251,7 @@ function makeRenderer(canvas) {
         gl.viewport(0, 0, width, height);
       }
       gl.clearColor(fog[0] * .52, fog[1] * .52, fog[2] * .52, 1);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
       gl.uniform3f(uniforms.Camera, camera.x, camera.y, camera.z);
       gl.uniform4f(uniforms.Angles, Math.cos(camera.yaw), Math.sin(camera.yaw), Math.cos(camera.pitch), Math.sin(camera.pitch));
       const roll = camera.roll ?? 0;
@@ -248,14 +266,44 @@ function makeRenderer(canvas) {
       gl.uniform1f(uniforms.Submerged, Number(Boolean(camera.submerged)));
       gl.uniform1f(uniforms.Time, time % 120);
       gl.uniform3f(uniforms.Burst, burst?.x ?? 0, burst?.y ?? 0, burst?.z ?? 0);
-      gl.uniform1f(uniforms.Power, burst ? burst.life * 1.1 : 0);
-      bind(mapBuffer);
-      for (const chunk of mapChunks) {
-        const dx = Math.max(chunk.left-camera.x,0,camera.x-chunk.right);
-        const dz = Math.max(chunk.top-camera.z,0,camera.z-chunk.bottom);
-        if (dx*dx+dz*dz < (range+3)**2) gl.drawArrays(gl.TRIANGLES,chunk.start,chunk.count);
-      }
+      gl.uniform1f(uniforms.Power, burst ? 3.2*Math.max(0,(burst.life-1.10)/.30)**2 : 0);
+      const drawMap = eyeX => {
+        bind(mapBuffer);
+        for (const chunk of mapChunks) {
+          const dx = Math.max(chunk.left-eyeX,0,eyeX-chunk.right);
+          const dz = Math.max(chunk.top-camera.z,0,camera.z-chunk.bottom);
+          if (dx*dx+dz*dz < (range+3)**2) gl.drawArrays(gl.TRIANGLES,chunk.start,chunk.count);
+        }
+      };
+      drawMap(camera.x);
       paint(liveBuffer, upload(liveBuffer, vertices, gl.DYNAMIC_DRAW));
+      if (reflection && mirror) {
+        gl.enable(gl.STENCIL_TEST);
+        gl.stencilFunc(gl.ALWAYS,1,1);
+        gl.stencilOp(gl.KEEP,gl.KEEP,gl.REPLACE);
+        gl.colorMask(false,false,false,false);
+        gl.depthMask(false);
+        paint(mirrorBuffer,mirrorCount);
+        gl.colorMask(true,true,true,true);
+        gl.depthMask(true);
+        gl.stencilFunc(gl.EQUAL,1,1);
+        gl.stencilOp(gl.KEEP,gl.KEEP,gl.KEEP);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+        gl.uniform1f(uniforms.Mirror,mirror.x);
+        drawMap(2*mirror.x-camera.x);
+        paint(liveBuffer,upload(liveBuffer,reflection,gl.DYNAMIC_DRAW));
+        gl.uniform1f(uniforms.Mirror,0);
+        gl.disable(gl.STENCIL_TEST);
+        // Rétablir la profondeur de la scène pour les vitres et les particules.
+        if (glass.length) {
+          gl.clear(gl.DEPTH_BUFFER_BIT);
+          gl.colorMask(false,false,false,false);
+          drawMap(camera.x);
+          paint(liveBuffer,upload(liveBuffer,vertices,gl.DYNAMIC_DRAW));
+          paint(mirrorBuffer,mirrorCount);
+          gl.colorMask(true,true,true,true);
+        }
+      }
       if (glass.length) {
         gl.enable(gl.BLEND);
         gl.depthMask(false);
@@ -507,13 +555,14 @@ function mapGeometry(level, left, top, right, bottom) {
         }
       }
     } else {
-      const y = level.height;
+      const y = tile === "t" ? MINE_PASSAGE_HEIGHT : level.height;
+      if (tile === "t") box(x,(y+level.height)/2,z,TILE,level.height-y,TILE,wall,9);
       face([[x-1.5,y,z-1.5],[x+1.5,y,z-1.5],[x+1.5,y,z+1.5],[x-1.5,y,z+1.5]],
         maze ? tone([.72,.71,.64],variation) : tone(wall,.68*variation), [0,-1,0], maze ? 7 : 1);
     }
   }
   if (maze) {
-    for (const furniture of level.furniture.values()) {
+    for (const furniture of [...level.furniture.values(),...level.floatingFurniture]) {
       if (inside(furniture.x,furniture.z)) furnitureGeometry(box,furniture);
     }
     if (level.classroom) {
@@ -565,10 +614,23 @@ function mapGeometry(level, left, top, right, bottom) {
 function furnitureGeometry(box, item) {
   const {kind,x,z,turned,style} = item;
   const part = (dx,y,dz,width,height,depth,color,material) => {
-    if (turned) box(x+dz,y,z-dx,depth,height,width,color,material);
-    else box(x+dx,y,z+dz,width,height,depth,color,material);
+    if (turned) box(x+dz,y+(item.y ?? 0),z-dx,depth,height,width,color,material);
+    else box(x+dx,y+(item.y ?? 0),z+dz,width,height,depth,color,material);
   };
   const laminate = [.54,.44,.30];
+  if (kind === "ladder") {
+    const metal = [.59,.63,.63];
+    for (const side of [-1,1]) {
+      for (let i=0;i<5;i++) {
+        const y = .15+i*.26, spread = .48-i*.075;
+        part(side*.32,y,spread,.065,.30,.087,metal);
+        part(side*.32,y,-spread,.065,.30,.087,metal);
+      }
+    }
+    for (let i=0;i<5;i++) part(0,.15+i*.26,.48-i*.075,.69,.052,.17,[.58,.36,.15]);
+    part(0,1.37,0,.76,.09,.46,[.81,.46,.14]);
+    return;
+  }
   if (kind === "chair") {
     const wood = [.62,.34,.17];
     part(0,.52,0,.58,.09,.65,wood);
@@ -658,7 +720,7 @@ function objectModel(vertices, glassVertices, item, time) {
   }
   if (type === "palette") {
     box(x+.20,.69,z,.28,1.38,.46,iron);
-    box(x,1.79,z,.2,1.33,2.32,[.29,.21,.16],1);
+    box(x,1.73,z,.2,1.76,2.32,[.29,.21,.16],1);
     PALETTE.forEach(([,color], i) => box(x-.113,1.99-Math.floor(i/3)*.43,z-(i%3-1)*.54,.064,.30,.40,hex(color),3));
   }
   if (type === "shop") {
@@ -751,6 +813,30 @@ function objectModel(vertices, glassVertices, item, time) {
   }
 }
 
+function fusePoint(charge, offset, rise=0) {
+  const horizontal = offset*Math.cos(charge.spin)-rise*Math.sin(charge.spin);
+  const height = offset*Math.sin(charge.spin)+rise*Math.cos(charge.spin);
+  return [charge.x+Math.sin(charge.yaw)*horizontal,charge.y+height,
+    charge.z+Math.cos(charge.yaw)*horizontal];
+}
+
+function chargeModel(out, charge, time) {
+  const {limb,oval} = mesh(out);
+  const point = (offset,rise) => fusePoint(charge,offset,rise);
+  const paper = [.59,.115,.073];
+  limb(point(-.23),point(.22),.085,paper,.085);
+  for (const offset of [-.22,-.13,.14,.21]) {
+    limb(point(offset-.012),point(offset+.012),.089,offset < -.2 || offset > .2 ? [.39,.09,.057] : [.72,.49,.30],.089);
+  }
+  const neck = point(.26,.021), bend = point(.30,.056), tip = point(.34,.037);
+  limb(point(.22),neck,.017,[.28,.22,.14],.016);
+  limb(neck,bend,.016,[.34,.27,.16],.015);
+  limb(bend,tip,.015,[.14,.095,.06],.010);
+  const flicker = .026+.011*Math.sin(time*91);
+  oval(...tip,flicker,flicker*1.3,flicker,[1.45,.58,.13],3);
+  oval(...tip,.014,.017,.014,[1.8,1.37,.65],3);
+}
+
 function headHeight(type) {
   return type === "ape" ? 1.13 : type === "spider" ? 1.87 : 1.81;
 }
@@ -784,7 +870,8 @@ function characterModel(out, actor, time) {
   const ape = type === "ape";
   const spider = type === "spider";
   const torsoY = ape ? .79 : spider ? 1.28 : 1.13;
-  const bob = spider ? 0 : Math.sin(time * (simian ? 9 : 4) + actor.home.x) * (simian ? .045 : .085);
+  const mimic = type === "mimic";
+  const legless = !spider && !ape && type !== "bot" && type !== "miner" && type !== "mannequin";
   const stain = ([x,y,z], [rx,ry,rz], angle, latitude, width, length) => {
     const surface = (a,b) => [x+rx*Math.sin(a)*Math.cos(b), y+ry*Math.sin(b), z+rz*Math.cos(a)*Math.cos(b)];
     const middle = surface(angle,latitude);
@@ -822,12 +909,14 @@ function characterModel(out, actor, time) {
     oval(0,torsoY,0,.34,.57,.25,body);
     oval(0,torsoY+.23,0,.4,.22,.24,body);
   }
+  if (legless) oval(0,.48,0,.27,.48,.23,body);
   if (type !== "bot" && !ape && !spider) {
     stain([0,torsoY,0],[.35,.59,.26],-.22,.08,1.08,.88);
     stain([0,torsoY,0],[.35,.59,.26],.64,-.53,.39,.45);
     stain([0,torsoY+.23,0],[.41,.23,.25],.89,.04,.32,.49);
     stain([0,torsoY,0],[.35,.59,.26],2.96,.14,.6,.57);
   }
+  const headStart = out.length;
   if (type === "griner") {
     oval(0,headY+.095,.07,.399,.43,.34,body);
     // Éclats du masque autour du point d’impact, avec des arêtes dédoublées.
@@ -866,9 +955,10 @@ function characterModel(out, actor, time) {
         const a = i*Math.PI/4;
         gem(.26*Math.cos(a),y+.056,.07+.26*Math.sin(a),.085,.14,.085,brass);
       }
-    } else if (actor.hat === "helmet") {
+    } else if (actor.hat === "helmet" || actor.hat === "mining-lamp") {
       oval(0,y-.03,.07,.34,.19,.37,brass);
-      oval(0,y,.42,.085,.085,.043,[1,1,.75],3);
+      const lamps = actor.hat === "mining-lamp" ? [-.105,.105] : [0];
+      for (const x of lamps) oval(x,y,.42,.085,.085,.043,[1,1,.75],3);
     } else {
       const velvet = [.34,.21,.42];
       oval(0,y-.04,.07,.41,.045,.41,velvet);
@@ -877,7 +967,15 @@ function characterModel(out, actor, time) {
       limb([0,y,.07],[0,y+.07,.07],.275,[.36,.043,.039],.28);
     }
   }
-  if (type !== "mannequin" && type !== "griner") {
+  if (actor.goggles) {
+    oval(0,headY+.077,.32,.245,.097,.06,[.18,.32,.36]);
+    for (const side of [-1,1]) oval(side*.11,headY+.077,.366,.10,.073,.035,[.41,.63,.66]);
+  }
+  if (actor.mask) {
+    oval(0,headY-.116,.305,.205,.135,.107,[.48,.57,.55]);
+    for (const side of [-1,1]) oval(side*.092,headY-.136,.40,.048,.048,.021,iron);
+  }
+  if (type !== "mannequin" && type !== "griner" && !mimic && !actor.goggles) {
     for (const side of [-1,1]) {
       const pupil = type === "bot" ? [.67,.84,.9] : type === "baby" ? (side === 1 ? [.85,.61,.8] : [.55,.19,.3]) : dark;
       const eyeZ = type === "baby" ? .374+side*.045 : .34;
@@ -912,8 +1010,30 @@ function characterModel(out, actor, time) {
       if (type === "miner" || open) gem(x+.009,headY-.09-gape/2,.397,.019,.04,.019,ivory,i);
     }
   }
+  if (mimic) {
+    for (const side of [-1,1]) {
+      oval(side*.117,headY+.079,.33,.083,.087,.05,[.93,.89,.73],3);
+      oval(side*.117,headY+.079,.379,.027,.039,.013,dark);
+    }
+    for (let i=-5;i<=5;i++) {
+      const curve = (i/5)**2, y = headY-.145+curve*.11, z = .36-curve*.075;
+      oval(i*.050,y,z,.043,.063-.02*curve,.038,dark);
+      oval(i*.050,y+.027,z+.026,.020,.023,.013,ivory);
+    }
+    const tilt = (.65+Math.sin(time*5)*.11)*(actor.attack ? 1 : .35+.65*phase);
+    const c = Math.cos(tilt), si = Math.sin(tilt);
+    for (let i=headStart;i<out.length;i+=10) {
+      const x = out[i], y = out[i+1]-headY+.26;
+      const nx = out[i+6], ny = out[i+7];
+      out[i] = x*c-y*si+.11;
+      out[i+1] = headY-.26+x*si+y*c;
+      out[i+6] = nx*c-ny*si;
+      out[i+7] = nx*si+ny*c;
+    }
+  }
   for (const side of [-1,1]) {
-    const stride = Math.sin(time*8 + side*1.6 + actor.home.z) * .17;
+    const stride = type === "bot" ? Math.sin((actor.stride ?? 0)*5+side*Math.PI/2)*.24*Number(Boolean(actor.moving)) :
+      Math.sin(time*8+side*1.6+actor.home.z)*.17;
     if (spider) {
       for (let leg = 0; leg < 4; leg++) {
         const phase = (actor.stride ?? 0)*4.8 + (leg+(side === 1 ? 1 : 0))*Math.PI;
@@ -962,12 +1082,13 @@ function characterModel(out, actor, time) {
       }
       continue;
     }
-    if (type === "miner" || type === "mannequin") {
+    if (type === "miner" || type === "mannequin" || type === "bot") {
       const knee = [side*.18,.46,.05+stride*.6];
       limb([side*.15,.83,0],knee,.154,body,.102);
       oval(...knee,.106,.106,.106,body);
-      limb(knee,[side*.19,.095,stride],.116,body,.073);
-      oval(side*.19,.084,stride+.063,.098,.087,.17,body);
+      const lift = type === "bot" ? Math.max(0,stride)*.65 : 0;
+      limb(knee,[side*.19,.095+lift,stride],.116,body,.073);
+      oval(side*.19,.087+lift,stride+.063,.098,.087,.17,body);
       if (type === "mannequin") stain(knee,[.114,.114,.114],side*.61,-.08,.59,.5);
     }
     if (type === "mannequin") continue;
@@ -1047,7 +1168,7 @@ function characterModel(out, actor, time) {
   const scale = actor.scale;
   const origin = [actor.x,actor.y ?? 0,actor.z];
   for (let i=offset; i<out.length; i+=10) {
-    const x = out[i], y = out[i+1]+bob, z = out[i+2];
+    const x = out[i], y = out[i+1], z = out[i+2];
     const nx = out[i+6], ny = out[i+7], nz = out[i+8];
     for (let axis=0; axis<3; axis++) {
       out[i+axis] = origin[axis]+(x*right[axis]+y*up[axis]+z*forward[axis])*scale;

@@ -302,7 +302,7 @@ function spawn() {
 }
 
 function enterLevel(id) {
-  level = makeLevel(id, round.mode === "versus");
+  level = makeLevel(id, round.mode === "versus", round.mode === "mimic");
   $("#names").replaceChildren();
   if (round.mode === "versus") {
     round.total = level.actors.length;
@@ -312,6 +312,11 @@ function enterLevel(id) {
       actor.label.style.setProperty("--tint", actor.color);
       $("#names").append(actor.label);
     }
+  }
+  if (round.mode === "mimic") {
+    round.mimic = level.actors[Math.floor(Math.random()*level.actors.length)];
+    round.revealAt = 12+Math.random()*12;
+    round.mineStage = level.mineStages.length;
   }
   renderer.load(level);
   player = null;
@@ -389,6 +394,7 @@ function chooseVersusMap() {
 
 $('[data-mode="normal"]').addEventListener("click", () => start("normal"));
 $('[data-mode="versus"]').addEventListener("click", chooseVersusMap);
+$('[data-mode="mimic"]').addEventListener("click", () => start("mimic","mine"));
 
 function pause() {
   if (state !== "playing") return;
@@ -529,7 +535,10 @@ const goods = [
   ["crown","Couronne",3,"hat",'<path d="M10 12L23 24L32 6L41 24L54 12L48 40H16Z" fill="#fcb941"/><path d="M16 35H48" stroke="#ffe8a6" stroke-width="4"/><path d="M32 20L37 26L32 32L27 26Z" fill="#ce3031"/>'],
   ["top","Haut-de-forme",2,"hat",'<path d="M18 37L15 7Q32 3 49 7L46 37" fill="#867299"/><path d="M18 30H46" stroke="#d05246" stroke-width="7"/><ellipse cx="32" cy="37" rx="27" ry="5" fill="#b09cc6"/>'],
   ["helmet","Casque",2,"hat",'<path d="M10 36Q10 10 32 10T54 36" fill="#e58a31"/><rect x="6" y="33" width="52" height="7" rx="3" fill="#ffcb64"/><circle cx="32" cy="23" r="9" stroke="#664135" stroke-width="4" fill="#ffffcd"/>'],
-  ...[["iron","Pioche en fer",2,"#b5cad1"],["gold","Pioche en or",3,"#ffc453"]].map(([id,name,cost,color]) =>
+  ["goggles","Lunettes de protection",4,"goggles",'<path d="M5 22H59" stroke="#71878c" stroke-width="7"/><rect x="12" y="13" width="40" height="23" rx="8" fill="#34616d" stroke="#bce2e6" stroke-width="3"/><path d="M32 14V35" stroke="#bce2e6" stroke-width="3"/>'],
+  ["respirator","Masque antipoussière",5,"mask",'<path d="M13 16L32 10L51 16V31L32 42L13 31Z" fill="#849797"/><circle cx="23" cy="27" r="6" fill="#324449"/><circle cx="41" cy="27" r="6" fill="#324449"/>'],
+  ["mining-lamp","Casque à lampe double",7,"hat",'<path d="M10 37Q10 10 32 10T54 37Z" fill="#dd9c32"/><rect x="6" y="34" width="52" height="6" rx="3" fill="#ffce72"/><circle cx="24" cy="24" r="6" fill="#ffffcd"/><circle cx="40" cy="24" r="6" fill="#ffffcd"/>'],
+  ...[["iron","Pioche en fer",2,"#b5cad1"],["gold","Pioche en or",3,"#ffc453"],["steel","Pioche en acier",8,"#9ccef2"]].map(([id,name,cost,color]) =>
     [id,name,cost,"pick",`<g transform="rotate(36 32 24)"><rect x="29" y="3" width="6" height="45" rx="3" fill="#be7444"/><path d="M5 22Q29 -9 59 22Q32 10 5 22" fill="${color}"/></g>`])
 ];
 
@@ -551,7 +560,7 @@ function shopPanel(item) {
     <g fill="#382928" stroke="#efcd9b" stroke-width="5" stroke-dasharray="5 3">
     <circle cx="20" cy="30" r="10"/><circle cx="40" cy="30" r="10"/></g></svg>
     <div class="balance" aria-live="polite"></div><div class="shelf"></div>
-    <small>+4 jetons par nouveau stand · Dynamite de secours disponible au comptoir · Équipez une pioche pour miner les cristaux au sol</small>`;
+    <small>+4 jetons par nouveau stand · Dynamite de secours disponible au comptoir · Équipez une pioche · 5 coups par cristal au sol</small>`;
   const shelf = shop.querySelector(".shelf");
   function refresh() {
     shop.querySelector(".balance").textContent = `${round.tokens} jetons · Dynamite × ${round.dynamite}`;
@@ -607,7 +616,7 @@ function nearby() {
       Math.abs(player.height-actor.y) < .6 && distance(player,actor) < 1.85 && facing(actor) && clearLine(player,actor))
       .sort((a,b) => distance(player,a) - distance(player,b))[0];
   }
-  if (round.mode === "versus") return;
+  if (round.mode !== "normal") return;
   return level.objects.filter(item => item.type !== "crystal" && interactText[item.type] && !item.open && !item.used &&
     distance(player,item) < (item.type === "button" ? 2.2 : 2.5) && facing(item))
     .sort((a,b) => distance(player,a) - distance(player,b))[0] ?? nearbyCrystal();
@@ -632,12 +641,17 @@ function interact(item) {
       tell("Achetez et équipez une pioche au comptoir.");
       break;
     }
-    const reward = round.pick === "gold" ? 3 : 2;
+    item.hits = (item.hits ?? 0)+1;
+    round.minedAt = time;
+    addParticles(item.x,item.y+item.scale*.38,item.z,item.hits === CRYSTAL_HITS ? 24 : 6,item.color);
+    effect("pick");
+    if (item.hits < CRYSTAL_HITS) {
+      tell(`Cristal · ${item.hits} / ${CRYSTAL_HITS} coups`);
+      break;
+    }
+    const reward = round.pick === "steel" ? 4 : round.pick === "gold" ? 3 : 2;
     item.open = true;
     round.tokens += reward;
-    round.minedAt = time;
-    addParticles(item.x,item.scale*.55,item.z,24,item.color);
-    effect("pick");
     tell(`+${reward} jetons · ${round.tokens} au total`);
     break;
   }
@@ -717,7 +731,7 @@ function action() {
     if (stunned) tell(stunned === 1 ? "Un survivant se fige." : "Les survivants proches se figent.");
     return;
   }
-  if (round.mode === "versus") return;
+  if (round.mode !== "normal") return;
   if (!round.dynamite) {
     tell("Rechargez au comptoir le plus proche.");
     return;
@@ -725,7 +739,8 @@ function action() {
   round.dynamite--;
   const speed = waterAt(level,player.x,player.z) ? 7 : 12;
   charges.push({x: player.x, z: player.z, y: 1.14 + player.height, vx: Math.sin(player.yaw)*speed,
-    vz: Math.cos(player.yaw)*speed, vy: 3 + player.pitch*6, timer: .94});
+    vz: Math.cos(player.yaw)*speed, vy: 3 + player.pitch*6, yaw:player.yaw,
+    spin:0, sparkAt:time, timer:1.55});
 }
 
 function blastLine(from,to) {
@@ -747,6 +762,13 @@ function updateEffects(dt) {
   }
   for (const charge of charges) {
     charge.timer -= dt;
+    charge.spin += dt*Math.min(9,Math.hypot(charge.vx,charge.vz)*1.7);
+    if (time >= charge.sparkAt) {
+      charge.sparkAt = time+.035;
+      const [x,y,z] = fusePoint(charge,.34,.037);
+      particles.push({x,y,z,vx:(Math.random()-.5)*1.4,vy:1.2,vz:(Math.random()-.5)*1.4,
+        life:.13,color:[1.45,.64,.12],gravity:8,glow:true});
+    }
     const x = charge.x + charge.vx*dt, z = charge.z + charge.vz*dt;
     if (!blocked(level,x,z,.14)) {
       charge.x = x;
@@ -762,12 +784,21 @@ function updateEffects(dt) {
     charge.y = clamp(charge.y+charge.vy*dt,ground,roof);
     if (charge.y === roof && charge.vy > 0) charge.vy = 0;
     if (charge.y === ground) {
-      charge.vx *= .94;
-      charge.vz *= .94;
+      const drag = Math.exp(-7*dt);
+      charge.vx *= drag;
+      charge.vz *= drag;
+      const flat = Math.round(charge.spin/Math.PI)*Math.PI;
+      charge.spin += (flat-charge.spin)*(1-drag);
     }
     if (charge.timer > 0) continue;
-    bursts.push({x:charge.x, y:charge.y, z:charge.z, life:.59});
-    addParticles(charge.x,charge.y+.33,charge.z,26,[1,.43,.12]);
+    bursts.push({x:charge.x, y:charge.y, z:charge.z, life:1.4});
+    addParticles(charge.x,charge.y+.33,charge.z,42,[1.22,.44,.10]);
+    for (let i=0;i<32;i++) {
+      const angle = i*2.39996, speed = 1+Math.random()*5;
+      particles.push({x:charge.x,y:charge.y+.12,z:charge.z,vx:Math.cos(angle)*speed,
+        vy:1+Math.random()*2.2,vz:Math.sin(angle)*speed,life:.8+Math.random()*1.15,
+        color:[.32,.29,.26],gravity:-.2,smoke:true});
+    }
     effect("boom");
     let kills = 0, injured;
     for (const actor of level.actors) {
@@ -794,10 +825,17 @@ function updateEffects(dt) {
   for (const burst of bursts) burst.life -= dt;
   bursts = bursts.filter(burst => burst.life > 0);
   for (const p of particles) {
-    p.x += p.vx*dt;
-    p.y = Math.max(.03,p.y+p.vy*dt);
-    p.vy -= 11*dt;
-    p.z += p.vz*dt;
+    const x = p.x+p.vx*dt, z = p.z+p.vz*dt;
+    if (!blocked(level,x,z,.02)) {
+      p.x = x;
+      p.z = z;
+    }
+    p.y = Math.max(floorAt(level,p.x,p.z)+.025,p.y+p.vy*dt);
+    p.vy -= (p.gravity ?? 11)*dt;
+    if (p.smoke) {
+      p.vx *= 1-dt*2;
+      p.vz *= 1-dt*2;
+    }
     p.life -= dt;
   }
   particles = particles.filter(p => p.life > 0);
@@ -812,7 +850,7 @@ function walk(dt) {
   const length = Math.hypot(forward,lateral);
   const swimming = waterAt(level,player.x,player.z);
   const dive = keys.has("ShiftLeft") || keys.has("ShiftRight");
-  if (level.id === "mine" && player.x >= level.mineStages[round.mineStage]) {
+  if (round.mode === "normal" && level.id === "mine" && player.x >= level.mineStages[round.mineStage]) {
     round.mineStage++;
     tell(round.mineStage === 1 ? "Un second bassin vous sépare de la grotte aux cristaux." :
       "La grotte aux cristaux. Cherchez le trou tout au fond.", 5);
@@ -859,6 +897,7 @@ function walk(dt) {
       const entersWater = isWater(nextTile);
       if (level.id === "mine") {
         const bore = tunnelBounds(level,x,z,.28);
+        if (nextTile === "t" && player.height+1.80 > MINE_PASSAGE_HEIGHT) return;
         if (player.height+1.80 > bore.top+.001 || player.height < bore.bottom-.001) return;
         if (inWater && !entersWater && player.height < -.42) return;
         if (inWater && !entersWater) player.height = next;
@@ -921,7 +960,7 @@ function patrol(actor) {
 
 // Garder une destination lointaine tant que la menace ne coupe pas la route.
 function escapeRoute(actor, hunter) {
-  let best, highest = -Infinity;
+  const candidates = [];
   for (let i=0; i<32; i++) {
     const node = point(1+Math.floor(Math.random()*(level.width-2)), 1+Math.floor(Math.random()*(level.depth-2)));
     if (blocked(level,node.x,node.z,.4,true)) continue;
@@ -929,13 +968,11 @@ function escapeRoute(actor, hunter) {
     if (gap < 18) continue;
     const score = distance(node,hunter) - gap*.78 + Math.random()*14 -
       (actor.lastStop && distance(actor.lastStop,node)<24 ? 30 : 0);
-    if (score > highest) {
-      highest = score;
-      best = node;
-    }
+    candidates.push({node,score});
   }
   actor.lastStop = {x:actor.x,z:actor.z};
-  actor.target = best ?? patrol(actor);
+  candidates.sort((a,b) => b.score-a.score);
+  actor.target = candidates.slice(0,8).find(({node}) => pathTo(level,actor,node)?.length)?.node ?? patrol(actor);
   actor.fleeAt = time + 2;
 }
 
@@ -963,10 +1000,10 @@ function moveActor(actor, target, speed, dt) {
   actor.angle = Math.atan2(dx,dz);
   const advance = (x,z) => {
     if (blocked(level,x,z,.27,true)) return;
-    if (level.versus) {
+    if (!actor.climbStart) {
       const height = floorAt(level,x,z);
-      if (height-actor.y > .23) return;
-      actor.y = height;
+      if (height-floorAt(level,actor.x,actor.z) > .23) return;
+      actor.y = height+(actor.jump ?? 0);
     }
     actor.x = x;
     actor.z = z;
@@ -1049,7 +1086,7 @@ function creatureSound(actor, dt) {
     actor.wingPhase %= ANGEL_FLAP_PERIOD;
   }
   const gap = Math.hypot(distance(actor,player),(actor.y ?? 0)-player.height);
-  const reaches = {spider:25,angel:20,miner:29,griner:23,baby:15,ape:19,mannequin:16};
+  const reaches = {spider:25,angel:20,miner:29,griner:23,mimic:23,baby:15,ape:19,mannequin:16};
   const reach = reaches[actor.type];
   if (gap >= reach || time < (actor.soundAt ?? 0)) return;
   const dx = actor.x-player.x, dz = actor.z-player.z;
@@ -1078,6 +1115,7 @@ function capture(actor) {
   addParticles(actor.x,actor.y+1.3,actor.z,24,[.56,.025,.02]);
   if (round.role === "griner") round.biteUntil = time + .46;
   playRoar(killRoar);
+  if (round.mode === "mimic") return;
   if (round.caught === round.total) finish(true, "Vous avez dévoré tous les survivants.");
   else tell(`Survivants dévorés · ${round.caught} / ${round.total}`);
 }
@@ -1121,6 +1159,69 @@ function prepareChase() {
   return progress === 1;
 }
 
+function updateMimic() {
+  const actor = round.mimic;
+  if (time < round.revealAt) {
+    if (actor.type === "mimic") {
+      actor.phase = clamp(1-(actor.engageAt-time)/.55,0,1);
+      actor.scale = CREATURES.bot.scale+(.40*actor.phase);
+    }
+    return;
+  }
+  if (actor.type === "bot") {
+    Object.assign(actor,{type:"mimic",name:"Le Mimique",speed:6.25,phase:0,engageAt:time+.55});
+    round.hunter = actor;
+    round.revealAt = time+8+Math.random()*8;
+    playRoar();
+  } else {
+    Object.assign(actor,{type:"bot",speed:CREATURES.bot.speed,scale:CREATURES.bot.scale,engageAt:0});
+    round.hunter = null;
+    round.revealAt = time+9+Math.random()*15;
+  }
+  Object.assign(actor,{target:null,planAt:0,path:null,prey:null});
+}
+
+function updateSurvivor(actor, dt) {
+  const hunter = round.hunter;
+  const threat = hunter && distance(actor,hunter);
+  const next = actor.path?.[0] ?? actor.target;
+  if (!actor.checkAt || time >= actor.checkAt) {
+    if (actor.checkpoint && distance(actor,actor.checkpoint)<1) actor.target = null;
+    actor.checkpoint = {x:actor.x,z:actor.z};
+    actor.checkAt = time+3;
+  }
+  if (!actor.target || distance(actor,actor.target)<.8 ||
+      (hunter && time >= (actor.fleeAt ?? 0) && threat<14 && distance(next,hunter)<threat)) {
+    if (hunter) escapeRoute(actor,hunter);
+    else actor.target = patrol(actor);
+  }
+
+  if (hunter && threat<16 && actor.stamina === 1) actor.sprinting = true;
+  if (hunter && threat<5 && !actor.jump && time >= (actor.jumpAt ?? 0)) {
+    actor.vy = 4.65;
+    actor.jumpAt = time+1.4+Math.random()*1.8;
+  }
+  const before = {x:actor.x,z:actor.z};
+  moveActor(actor,actor.target,actor.speed*(actor.sprinting ? 1.94 : 1),dt);
+  const moved = distance(actor,before);
+  actor.moving = moved > .001;
+  actor.stride = (actor.stride ?? 0)+moved;
+  if (!actor.sprinting || actor.moving) {
+    actor.stamina = clamp(actor.stamina+dt*(actor.sprinting ? -.23 : .28),0,1);
+    if (actor.stamina === 0) actor.sprinting = false;
+  }
+}
+
+function updateActorHeight(actor, dt) {
+  if (actor.climbStart) return;
+  if (actor.jump || actor.vy > 0) {
+    actor.vy -= 12.7*dt;
+    actor.jump = Math.max(0,actor.jump+actor.vy*dt);
+    if (!actor.jump) actor.vy = 0;
+  }
+  actor.y = floorAt(level,actor.x,actor.z)+(actor.jump ?? 0);
+}
+
 function updateActors(dt, elapsed) {
   if (round.mode === "versus") {
     if (!round.chasing) {
@@ -1134,23 +1235,22 @@ function updateActors(dt, elapsed) {
     }
   }
 
+  if (round.mode === "mimic") {
+    round.left = SURVIVAL-time;
+    if (round.left <= 0) {
+      finish(true,"Vous avez survécu au Mimique.");
+      return;
+    }
+    updateMimic();
+  }
+
   for (const actor of level.actors) {
     if (!actor.active) continue;
+    updateActorHeight(actor,dt);
     if (actor.type === "angel") creatureSound(actor,elapsed);
     if (actor.stunnedUntil > time) continue;
     if (actor.type === "bot") {
-      const hunter = round.hunter;
-      const next = actor.path?.[0] ?? actor.target;
-      if (!actor.checkAt || time >= actor.checkAt) {
-        if (actor.checkpoint && distance(actor,actor.checkpoint)<1) actor.target = null;
-        actor.checkpoint = {x:actor.x,z:actor.z};
-        actor.checkAt = time+3;
-      }
-      if (!actor.target || distance(actor,actor.target)<.8 ||
-          (time >= actor.fleeAt && distance(actor,hunter)<14 && distance(next,hunter)<distance(actor,hunter))) {
-        escapeRoute(actor,hunter);
-      }
-      moveActor(actor,actor.target,actor.speed,dt);
+      updateSurvivor(actor,dt);
       continue;
     }
     const gap = distance(actor,player);
@@ -1161,12 +1261,13 @@ function updateActors(dt, elapsed) {
     const before = {x:actor.x, y:actor.y, z:actor.z};
     const alerted = time >= (actor.engageAt ?? 0);
     let target = gap < 20 && alerted && (level.id !== "maze" || clearLine(actor,player,.32)) ? player : null;
-    if (round.mode === "versus") {
+    if (round.mode === "versus" || (round.mode === "mimic" && alerted)) {
       // Poursuivre la même cible sauf si une autre est nettement plus accessible.
-      target = actor.prey?.active ? actor.prey : player;
+      target = actor.prey?.active ? actor.prey : null;
       for (const survivor of [player,...level.actors]) {
         if (survivor !== player && (survivor.type !== "bot" || !survivor.active)) continue;
-        if (distance(actor,survivor)+2 < distance(actor,target) ||
+        if (survivor === player && player.swimming) continue;
+        if (!target || distance(actor,survivor)+2 < distance(actor,target) ||
             (distance(actor,survivor)<1.2 && clearLine(actor,survivor))) target = survivor;
       }
       actor.prey = target;
@@ -1190,14 +1291,13 @@ function updateActors(dt, elapsed) {
     }
     actor.moving = distance(actor,before) > .001 || actor.y !== before.y;
     if (actor.type !== "angel") creatureSound(actor,dt);
-    const withinHeight = round.mode === "versus" ? Math.abs((actor.y ?? 0)-player.height)<.6 :
-      (actor.y ?? 0) <= .1 && player.height < .6;
+    const withinHeight = Math.abs(actor.y-player.height)<.6;
     if (alerted && gap < (actor.type === "baby" ? .75 : 1.02) && withinHeight &&
         !player.swimming && time > player.safeUntil && clearLine(actor,player)) {
       die(actor);
       return;
     }
-    if (target.type === "bot" && target.active && Math.abs(actor.y-target.y)<.6 &&
+    if (alerted && target.type === "bot" && target.active && Math.abs(actor.y-target.y)<.6 &&
         distance(actor,target)<.89 && clearLine(actor,target)) {
       capture(target);
       if (state !== "playing") return;
@@ -1242,7 +1342,7 @@ function updateDeath(now) {
   }
   $("#flash").style.opacity = 0;
   deathFrame = undefined;
-  if (round.mode === "versus") {
+  if (round.mode !== "normal") {
     finish(false, death.actor ? `${death.actor.name} vous a attrapé.` : "Vous avez été éliminé.");
   } else {
     corpse = death.attack === "cocoon" ? null : {...death, until:time+27};
@@ -1269,7 +1369,7 @@ function updateDeath(now) {
 function finish(won, text) {
   viewState("ending");
   showPanel(won ? "Partie gagnée" : "Partie terminée", level.name, `<p>${text}</p>`, [
-    ["Rejouer", () => start(round.mode,round.mode === "versus" ? level.id : "prison")],
+    ["Rejouer", () => start(round.mode,round.mode === "normal" ? "prison" : level.id)],
     ["Menu principal", toMenu]
   ]);
 }
@@ -1283,7 +1383,7 @@ function updateHud(target) {
   const seconds = Math.max(0,Math.ceil(round.left));
   const timer = `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,"0")}`;
   setText("#countdown", round.role === "waiting" ? String(Math.ceil(DRAW_TIME-time)) : time < round.chaseAt ? "0" : "");
-  setText("#stock", round.mode === "versus" ? timer : `Dynamite × ${round.dynamite}`);
+  setText("#stock", round.mode !== "normal" ? timer : `Dynamite × ${round.dynamite}`);
   setText("#notice", time < messageUntil ? message : "");
   const key = target?.type === "bot" && !touchQuery.matches ? "X" : "E";
   const interaction = target?.type === "crystal" && !round.pick ? "Une pioche est nécessaire" : interactText[target?.type];
@@ -1297,14 +1397,14 @@ function updateHud(target) {
   if (dive.textContent !== (player.swimming ? "↓" : "⇧")) dive.textContent = player.swimming ? "↓" : "⇧";
   const moveHint = player.swimming ? "<kbd>⇧</kbd> Plonger · <kbd>Espace</kbd> Remonter" : "<kbd>⇧</kbd> Courir";
   if ($("#move-hint").innerHTML !== moveHint) $("#move-hint").innerHTML = moveHint;
-  $('[data-key="KeyF"]').hidden = !monster && round.mode === "versus";
-  $('[data-key="KeyE"]').hidden = !monster && round.mode === "versus";
+  $('[data-key="KeyF"]').hidden = !monster && round.mode !== "normal";
+  $('[data-key="KeyE"]').hidden = !monster && round.mode !== "normal";
   $("#swatch").style.background = monster ? "#97938f" : PALETTE[colorIndex][1];
   $("#stamina").style.transform = `scaleX(${monster ? 1-clamp((round.screamAt-time)/7,0,1) : player.stamina})`;
   setText("#meter-label", monster ? "RUGISSEMENT" : "ENDURANCE");
   const hint = monster ? "<kbd>F</kbd> Rugir" : "<kbd>F</kbd> Dynamite";
   if ($("#action-hint").innerHTML !== hint) $("#action-hint").innerHTML = hint;
-  $("#action-hint").hidden = !monster && round.mode === "versus";
+  $("#action-hint").hidden = !monster && round.mode !== "normal";
 }
 
 function labelVisible(camera,actor) {
@@ -1413,8 +1513,35 @@ function draw() {
     }
   }
   const {box,gem,limb,oval} = mesh(vertices);
-  for (const charge of charges) box(charge.x,charge.y,charge.z,.28,.14,.16,[.93,.11,.08],3);
-  for (const p of particles) gem(p.x,p.y,p.z,.033+p.life*.063,.044+p.life*.063,.06,p.color,p.life,3);
+  for (const charge of charges) chargeModel(vertices,charge,time);
+  for (const p of particles) {
+    if (!p.smoke) gem(p.x,p.y,p.z,.025+p.life*.063,.035+p.life*.063,.043,p.color,p.life,p.glow ? 3 : 1);
+  }
+  for (const burst of bursts) {
+    const t = (1.4-burst.life)/.29;
+    if (t >= 1) continue;
+    for (let i=0;i<11;i++) {
+      const angle = i*2.39996, spread = .25+t*(.7+i%3*.15);
+      const x = burst.x+Math.cos(angle)*spread, z = burst.z+Math.sin(angle)*spread;
+      if (blocked(level,x,z,.07)) continue;
+      const r = (.24+t*.56)*(1-t*.58);
+      oval(x,burst.y+.20+t*(i%4)*.36,z,r,r*1.22,r,[1.5-t*.6,.8-t*.59,.31-t*.26],3);
+    }
+  }
+  const haze = mesh(glass);
+  const smoke = particles.filter(p => p.smoke).sort((a,b) => distance(camera,b)-distance(camera,a));
+  for (const p of smoke) {
+    const r = .22+(2-p.life)*.30;
+    haze.oval(p.x,p.y,p.z,r,r*.79,r,p.color,10+Math.min(1,p.life*.65));
+  }
+  let reflection;
+  if (level.mirror && camera.x > 19*TILE && camera.x < level.mirror.x && Math.sin(camera.yaw) > -.35) {
+    reflection = vertices.slice();
+    characterModel(reflection,{type:round.role === "griner" ? "griner" : "bot",
+      x:player.x,y:player.height,z:player.z,home:player,angle:player.yaw,
+      scale:.85,color:PALETTE[colorIndex][1],hat:round.hat,goggles:round.goggles,mask:round.mask,
+      moving:Math.abs(player.swing)>.03,stride:player.step},time);
+  }
   if (state === "playing") {
     const hunter = round.role === "griner";
     const color = hunter ? [.53,.51,.49] : hex(PALETTE[colorIndex][1]);
@@ -1449,7 +1576,7 @@ function draw() {
       if (hunter) {
         for (let i=-1;i<=1;i++) limb([x+i*.042,y,z],[x+i*.054,y-.125+.24*bite,z+.11],.026,[.59,.08,.05],0);
       } else if (side === 1 && round.pick) {
-        const metal = round.pick === "iron" ? [.72,.83,.88] : [1,.65,.16];
+        const metal = round.pick === "steel" ? [.59,.81,.95] : round.pick === "iron" ? [.72,.83,.88] : [1,.65,.16];
         const pivot = [x-.119,y+.281*aspect,z+.143];
         limb([x+.065,y-.15,z-.08],pivot,.026,brass,.022);
         for (const dir of [-1,1]) {
@@ -1467,7 +1594,7 @@ function draw() {
       vertices[i+2] = camera.z+forward*cos-x*sin;
     }
   }
-  renderer.draw(camera,time,vertices,glass,bursts.at(-1),attacker);
+  renderer.draw(camera,time,vertices,glass,bursts.at(-1),attacker,reflection);
 }
 
 let titleFrame = -Infinity;
@@ -1482,7 +1609,7 @@ function loop(now) {
     drawTitle(renderer,canvas,reducedMotion.matches ? 0 : now/1000);
   }
   if (state === "playing") {
-    time += round.mode === "versus" ? elapsed : dt;
+    time += round.mode !== "normal" ? elapsed : dt;
     walk(dt);
     if (state === "playing") {
       const target = nearby();
