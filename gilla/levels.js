@@ -100,7 +100,7 @@ function makeLevel(id, versus = false, mimic = false) {
     const names = ["Lina","Noé","Sam","Jade","Milo","Zoé","Axel","Inès","Sacha","Nina","Léo","Emma","Hugo","Maya","Tom","Aya","Adam","Iris","Lou","Romy","Eli","Nora"];
     positions.forEach(({startX,endX,z},i) => {
       actor("bot",Math.floor(endX/TILE),Math.floor(z/TILE),{
-        armWalk:versus || mimic, nickname:mimic ? undefined : names[i], color:PALETTE[i%PALETTE.length][1], stamina:1, jump:0, vy:0, x:startX, z, y:floorAt(level,startX,z),
+        armWalk:mimic, knuckleWalk:versus, nickname:mimic ? undefined : names[i], color:PALETTE[i%PALETTE.length][1], stamina:1, jump:0, vy:0, x:startX, z, y:floorAt(level,startX,z),
         angle:Math.PI/2, startX, endX
       });
     });
