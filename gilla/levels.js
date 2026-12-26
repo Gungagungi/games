@@ -76,7 +76,7 @@ const PALETTE = [
 ];
 
 function makeLevel(id, versus = false, mimic = false) {
-  const size = id === "prison" ? [29, 19] : id === "mine" ? [53, 25] : [57, 49];
+  const size = id === "prison" ? [29, 19] : id === "mine" ? [67, 25] : [57, 49];
   const [width, depth] = size;
   const cells = Array.from({length: depth}, (_, row) => Array.from({length: width}, (_, col) =>
     row === 0 || col === 0 || row === depth - 1 || col === width - 1 ? "#" : "."));
@@ -100,7 +100,7 @@ function makeLevel(id, versus = false, mimic = false) {
     const names = ["Lina","Noé","Sam","Jade","Milo","Zoé","Axel","Inès","Sacha","Nina","Léo","Emma","Hugo","Maya","Tom","Aya","Adam","Iris","Lou","Romy","Eli","Nora"];
     positions.forEach(({startX,endX,z},i) => {
       actor("bot",Math.floor(endX/TILE),Math.floor(z/TILE),{
-        armWalk:mimic, nickname:mimic ? undefined : names[i], color:PALETTE[i%PALETTE.length][1], stamina:1, jump:0, vy:0, x:startX, z, y:floorAt(level,startX,z),
+        armWalk:versus || mimic, nickname:mimic ? undefined : names[i], color:PALETTE[i%PALETTE.length][1], stamina:1, jump:0, vy:0, x:startX, z, y:floorAt(level,startX,z),
         angle:Math.PI/2, startX, endX
       });
     });
@@ -194,15 +194,17 @@ function makeLevel(id, versus = false, mimic = false) {
     paint(36,3,14,19,".");
     paint(39,1,9,23,".");
     paint(50,9,2,7,".");
-    for (const [col,row,length,turn] of [[30,4,6,1],[29,20,7,-1],[50,5,2,1],[50,19,2,-1]]) {
+    for (const [col,row,length,turn] of [[30,4,6,1],[29,20,7,-1]]) {
       paint(col,row,length,1,".");
       paint(col,row+turn,1,1,".");
     }
-    // Des galeries traversent les parois des deux salles sèches.
-    for (const [col,row,length] of [[5,4,2],[44,12,1]]) {
-      paint(col,row-3,length,7);
-      paint(col,row,length,1,"t");
+    // La grande grotte s’ouvre sur deux salles creusées au-delà de sa paroi est.
+    for (const [row,start] of [[6,3],[18,15]]) {
+      paint(50,row,6,1,"t");
+      paint(56,start,10,8,".");
     }
+    paint(5,1,2,7);
+    paint(5,4,2,1,"t");
     level.waterSurface = cells.flatMap((row,z) => row.flatMap((tile,x) => tile === "~" ? [point(x,z)] : []));
     level.basinLights = [[9,12,-.35],[18,12,-.35],[26,12,-.35],[35,12,-.35],
       [10,10,-3],[17,14,-3],[27,8,-3],[34,15,-3]].map(([col,row,y]) => ({...point(col,row),y}));
@@ -231,8 +233,21 @@ function makeLevel(id, versus = false, mimic = false) {
     }
     for (const [col,row] of [[37,5],[41,19],[45,6],[47,18],[48,14]]) deposit(col,row,cluster++,"ground");
     for (const [col,row] of [[30,5],[31,4],[33,4],[35,4],[29,19],[30,20],[32,20],[35,20],
-      [50,5],[51,5],[50,6],[50,19],[51,19],[50,18]]) {
+      [57,4],[62,4],[57,6],[57,20],[62,21],[57,18]]) {
       deposit(col,row,cluster++,"ground").scale = 1.65;
+    }
+    // De petits gisements au sol jalonnent les salles sèches et les traversées.
+    for (const [col,row] of [[4,7],[7,8],[6,14],[8,17],[4,20],
+      [20,7],[24,8],[21,11],[25,14],[22,16],[24,18],
+      [37,8],[38,16],[40,9],[41,14],[43,17],[46,10],[46,15],[49,8],[49,17]]) {
+      const item = deposit(col,row,cluster++,"ground");
+      item.scale = 1.65+(cluster%3)*.35;
+    }
+    for (const row of [6,18]) {
+      deposit(59,row-1,cluster++,"ground");
+      deposit(63,row+2,cluster++,"ground");
+      deposit(65,row-2,cluster++,"wall",[-1,0]);
+      deposit(61,row,cluster++,"ceiling");
     }
     if (mimic) {
       level.spawn = {...point(38,12), yaw:Math.PI/2};
@@ -246,6 +261,7 @@ function makeLevel(id, versus = false, mimic = false) {
     lights([4,7], [7,12,17]);
     lights([21,24], [8,12,16]);
     lights([38,44,49], [6,12,18]);
+    lights([58,64], [6,18]);
   }
 
   if (id === "maze") {
@@ -267,10 +283,12 @@ function makeLevel(id, versus = false, mimic = false) {
       actor("mannequin", mannequin.col, mannequin.row);
       actor("spider", spider.col, spider.row, {climbStart: "ceiling", y:level.height-.10});
     }
-    const decorRooms = level.roomStops.filter((stop,index) =>
-      index%3 === 1 && !level.actors.some(actor => distance(actor,stop)<3));
-    for (const {col,row} of decorRooms) {
-      object("displayDummy",col,row,{angle:(col+row)*.42});
+    const decorRooms = level.roomStops.filter(stop => !level.actors.some(actor => distance(actor,stop)<3));
+    const preferred = level.roomStops.filter((_,index) => index%3 === 1);
+    const ordered = [...decorRooms.filter(stop => preferred.includes(stop)),
+      ...decorRooms.filter(stop => !preferred.includes(stop))];
+    for (const {col,row} of ordered.slice(0,13)) {
+      object("displayDummy",col,row,{angle:(col+row)*.42,scale:1.28});
     }
     level.navigation = cells.map((row,z) => row.map((tile,x) =>
       tile !== "#" && !blocked(level,center(x),center(z),.34,true)));
