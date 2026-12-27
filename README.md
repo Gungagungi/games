@@ -1,11 +1,12 @@
 # games
 
-Collection de petits jeux navigateur — un dossier par jeu. Tous sont en HTML/CSS/JS pur, sans dépendance ni étape de build, à l'exception de Mecha Survivant 2, 3 et 3D (prototype et jeu complet) et de Hell's Survivant 2, projets Godot exportés en WebAssembly.
+Collection de petits jeux navigateur — un dossier par jeu. Les jeux HTML/CSS/JS s’ouvrent directement dans un navigateur. Les jeux Godot, dont God Survival, sont exportés en WebAssembly.
 
 **Jouer en ligne : https://jeux.lambertdeharosanchez.com/**
 
 | Jeu | Lancer | Description |
 | --- | --- | --- |
+| **God Survival** | [en ligne](https://jeux.lambertdeharosanchez.com/god-survival/) | Action 3D à l’épée, 50 arènes et 10 boss. Les points gagnés se dépensent pour faire évoluer l’ange sur le podium. [Projet Godot 4](god-survival/). |
 | **Gilla** | [Jouer](gilla/index.html) | Horreur 3D dans des salles de béton, une mine et les Backrooms. Explorez en solo ou affrontez le Griner en jeu désigné avec des bots. |
 | **Arcade Lab** | [Démos](arcade-lab/index.html) | Course 2D (PixiJS), rebonds (Matter.js) et vol 3D (Three.js). |
 | **Pong** | [`pong/index.html`](pong/index.html) | Le classique, en solo contre l'ordinateur ou à deux en local. |
@@ -34,4 +35,4 @@ Les jeux n'ont besoin de rien : ouvrir le fichier HTML suffit. Pour les inspecte
 
 ## Mise en ligne
 
-Le site est publié sur GitHub Pages par [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml), à chaque poussée sur `main`. Le dépôt est publié tel quel — `index.html` à la racine sert de portail vers les jeux — après une seule étape de construction : les exports web de Mecha Survivant 2 et 3 et de Hell's Survivant 2, que la CI produit avec Godot plutôt que de les versionner. Il est servi sur le domaine personnalisé `jeux.lambertdeharosanchez.com`, déclaré dans les réglages Pages du dépôt.
+Le site est publié sur GitHub Pages par [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml), à chaque poussée sur `main`. Le dépôt est publié tel quel — `index.html` à la racine sert de portail vers les jeux — après une seule étape de construction : les exports web des jeux Godot, dont God Survival, produits par la CI. Il est servi sur le domaine personnalisé `jeux.lambertdeharosanchez.com`, déclaré dans les réglages Pages du dépôt.

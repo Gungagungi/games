@@ -1,10 +1,7 @@
 name: Déploiement GitHub Pages
 
-# Les jeux sont du HTML/CSS/JS statique et se publient tels quels — à deux
-# exceptions près : mecha-survivant-2, mecha-survivant-3, mecha-survivant-3d,
-# mecha-survivant-2-3d et hells-survivant-2 sont des projets
-# Godot, dont l'export web est construit ici plutôt que versionné (39 Mo de
-# wasm à chaque rebuild).
+# Les jeux HTML/CSS/JS sont publiés tels quels. L’export Web des jeux
+# Godot est construit ici pour éviter de versionner leurs fichiers WASM.
 
 on:
   push:
@@ -101,6 +98,11 @@ jobs:
           hells-survivant-2_codex/scripts/build.sh
           mv hells-survivant-2_codex/export/* hells-survivant-2_codex/
           rmdir hells-survivant-2_codex/export
+
+      - name: Exporter God Survival
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          godot --headless --path god-survival/godot --export-release Web "$PWD/god-survival/index.html"
 
       - name: Empaqueter le site
         uses: actions/upload-pages-artifact@v5
