@@ -12,9 +12,9 @@ const SWING_IMPACT := 0.15
 const SWORD_REACH := 2.95
 const PLATE_SPACING := 4.65
 const BOSS_NAMES := [
-	"Le Gardien des Portes", "Le Dieu du Fer", "L’Oracle des Cendres", "Le Roi des Braises",
-	"La Gardienne des Marées", "Le Dieu des Abysses", "Le Prince de Verre", "Le Dieu des Miroirs",
-	"L’Empereur de l’Aube", "Le Dieu du Zénith",
+	"L’Archange des Portes", "Le Dieu du Fer", "L’Ange de l’Aurore", "Le Dieu des Braises",
+	"La Séraphine des Sources", "Le Dieu des Abysses", "L’Archange de Verre", "Le Dieu des Miroirs",
+	"Le Séraphin de l’Aube", "Le Dieu du Zénith",
 ]
 
 var progress := Progress.new()
@@ -40,6 +40,7 @@ var hit_flash := 0.0
 var gate: Dictionary
 var enemies: Array[Dictionary] = []
 var status := ""
+var local_offset := int(Time.get_time_zone_from_system().bias) * 60
 
 func _ready() -> void:
 	progress.load_save()
@@ -64,24 +65,27 @@ func add_lighting() -> void:
 	var settings := Environment.new()
 	var sky := Sky.new()
 	var atmosphere := ProceduralSkyMaterial.new()
-	atmosphere.sky_top_color = Color("#364256")
-	atmosphere.sky_horizon_color = Color("#9ca9aa")
-	atmosphere.ground_horizon_color = Color("#81888b")
-	atmosphere.ground_bottom_color = Color("#303847")
+	atmosphere.sky_top_color = Color("#486eae")
+	atmosphere.sky_horizon_color = Color("#e6ebfa")
+	atmosphere.sky_curve = 0.30
+	atmosphere.ground_horizon_color = atmosphere.sky_horizon_color
+	atmosphere.ground_curve = 0.45
+	atmosphere.ground_bottom_color = Color("#899ac7")
 	sky.sky_material = atmosphere
 	settings.background_mode = Environment.BG_SKY
 	settings.sky = sky
 	settings.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	settings.ambient_light_color = Color("#c3d0eb")
-	settings.ambient_light_energy = 0.51
+	settings.ambient_light_color = Color("#d8e6ff")
+	settings.ambient_light_energy = 0.42
 	settings.fog_enabled = true
-	settings.fog_light_color = Color("#8c9cae")
-	settings.fog_density = 0.008
+	settings.fog_light_color = Color("#cbdcf1")
+	settings.fog_density = 0.010
+	settings.fog_sky_affect = 0.24
 	environment.environment = settings
 	add_child(environment)
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-48, -38, 0)
-	sun.light_energy = 0.94
+	sun.rotation_degrees = Vector3(-35, -39, 0)
+	sun.light_energy = 0.36
 	sun.light_color = Color("#fff0d6")
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 63.0
@@ -144,17 +148,18 @@ func build_podium() -> void:
 	var last := progress.rank + 1
 	podium_center = last * PLATE_SPACING * 0.5
 	podium_width = ceilf((last + 1) * PLATE_SPACING / 4.0) * 4.0 + 16.0
-	Art.floor_grid(world, podium_center, podium_width, 32, Color("#656d79"))
-	var stone := Art.material(Color("#343a48"))
-	var red := Art.material(Color("#a63d42"), 0.30)
+	Art.terrace(world, podium_center, podium_width, 32, Color("#e4d7c3"))
+	Art.cloudscape(world, podium_center, podium_width)
+	var stone := Art.material(Color("#efe3cd"))
+	var red := Art.material(Color("#933e53"), 0.22)
 	var crimson := Art.material(Color("#f06c57"), 0.16, 0.60)
 	var gold := Art.material(Art.GOLD, 0.48)
 	for index in range(last + 1):
 		var x := index * PLATE_SPACING
 		var at := Vector3(x, 0, 0)
-		Art.prism(world, at + Vector3(0, 0.08, 0), Vector3(3.30, 0.17, 3.30), 0.92, red, 8)
+		Art.prism(world, at + Vector3(0, 0.08, 0), Vector3(3.30, 0.17, 3.30), 0.94, red, 32)
 		Art.ring(world, 1.51, 0.065, at + Vector3(0, 0.178, 0), crimson)
-		Art.box(world, at + Vector3(0, 0.19, -0.35), Vector3(1.09, 0.09, 0.96), stone)
+		Art.prism(world, at + Vector3(0, 0.19, -0.35), Vector3(1.17, 0.12, 1.17), 0.94, stone, 32)
 		var statue := Art.joint(world, at + Vector3(0, 0.24, -0.40))
 		statue.rotation.y = PI
 		Art.figure(statue, index)
@@ -165,14 +170,14 @@ func build_podium() -> void:
 		Art.label(world, at + Vector3(0, 3.0, -0.1), Art.angel_name(index))
 		Art.label(world, at + Vector3(0, 2.57, -0.1), tag, Color("#ffd196"))
 	for index in range(-2, last + 3):
-		var x := index * PLATE_SPACING
-		Art.prism(world, Vector3(x, 2.85, -4.7), Vector3(1.05, 5.7, 1.11), 0.86, stone, 6)
-		Art.box(world, Vector3(x, 5.42, -4.7), Vector3(1.34, 0.38, 1.27), stone)
-		Art.box(world, Vector3(x, 0.29, -4.7), Vector3(1.38, 0.58, 1.42), stone)
-		Art.box(world, Vector3(x, 4.8, -4.25), Vector3(0.19, 0.75, 0.13), gold)
-	Art.box(world, Vector3(podium_center, 0.79, -6.1), Vector3(podium_width, 1.6, 0.75), stone)
-	Art.box(world, Vector3(podium_center, 5.85, -4.7), Vector3(podium_width, 0.68, 0.84), stone)
-	Art.box(world, Vector3(podium_center, 5.60, -4.24), Vector3(podium_width, 0.075, 0.054), gold)
+		var x := index * PLATE_SPACING - PLATE_SPACING * 0.5
+		Art.column(world, Vector3(x, 0, -4.7), 3.80, 0.78, stone, gold)
+		if index < last + 2:
+			var arch_center := Vector3(x + PLATE_SPACING * 0.5, 3.76, -4.7)
+			Art.arch_band(world, arch_center, Vector2(PLATE_SPACING * 0.5, 1.77), 0.38, stone)
+			Art.arch_band(world, arch_center + Vector3(0, 0, 0.34), Vector2(PLATE_SPACING * 0.5, 1.77), 0.055, gold)
+	Art.box(world, Vector3(podium_center, 0.36, -5.15), Vector3(podium_width, 0.72, 0.70), stone)
+	Art.box(world, Vector3(podium_center, 0.74, -5.15), Vector3(podium_width, 0.09, 0.79), gold)
 	for z in [-2.5, 2.5]:
 		Art.box(world, Vector3(podium_center, 0.012, z), Vector3(podium_width - 2, 0.024, 0.055), gold)
 
@@ -252,13 +257,14 @@ func add_enemy(at: Vector3, boss: bool) -> void:
 	threat.hide()
 	var max_hp := (145 + level * 10) if boss else (65 + level * 4)
 	var boss_name: String = BOSS_NAMES[level / Progress.BOSS_INTERVAL - 1] if boss else ""
-	var tag := Art.label(body, Vector3.UP * (3.99 if boss else 2.31), boss_name)
+	var tag := Art.label(body, Vector3.UP * (4.46 if boss else 2.45), boss_name)
 	if not boss:
 		tag.hide()
 	enemies.append({
 		"body": body, "art": art, "boss": boss, "hp": max_hp, "max_hp": max_hp,
 		"threat": threat, "tag": tag, "boss_name": boss_name, "cooldown": 0.35,
 		"windup": 0.0, "heading": Vector3.FORWARD, "walk": 0.0, "flash": 0.0,
+		"wing_phase": enemies.size() * 1.8,
 	})
 
 func finish_arena() -> void:
@@ -323,6 +329,12 @@ func _physics_process(delta: float) -> void:
 	update_camera()
 	step += delta * 11.0
 	walk_pose(avatar_art, step, input.length())
+	wing_pose(avatar_art, step * 0.52)
+	var seconds := Time.get_unix_time_from_system() + local_offset
+	var hands: Array = avatar_art.hands
+	hands[0].rotation.y = -TAU * fmod(seconds, 43200.0) / 43200.0
+	hands[1].rotation.y = -TAU * fmod(seconds, 3600.0) / 3600.0
+	hands[2].rotation.y = -TAU * fmod(seconds, 60.0) / 60.0
 	var target := aimed_enemy()
 	update_sword(delta)
 	update_enemy_attacks(delta)
@@ -379,6 +391,11 @@ func walk_pose(art: Dictionary, phase: float, amount: float) -> void:
 	art.arms[0].rotation.x = -cycle * 0.55
 	art.arms[1].rotation.x = cycle * 0.48
 	art.arms[1].rotation.z = 0.08
+
+func wing_pose(art: Dictionary, phase: float) -> void:
+	var flutter := sin(phase) * 0.14
+	art.wings[0].rotation.y = -0.14 - flutter
+	art.wings[1].rotation.y = 0.14 + flutter
 
 func update_sword(delta: float) -> void:
 	if swing_requested and swing == 0.0:
@@ -447,7 +464,9 @@ func update_enemy_attacks(delta: float) -> void:
 		var range_limit := 2.74 if enemy.boss else 1.8
 		enemy.flash = move_toward(enemy.flash, 0.0, delta * 6.0)
 		var model: Node3D = enemy.art.model
-		model.position.y = sin(enemy.flash * PI) * 0.13
+		enemy.wing_phase += delta * (4.0 if enemy.boss else 5.4)
+		wing_pose(enemy.art, enemy.wing_phase)
+		model.position.y = 0.13 + sin(enemy.wing_phase) * 0.073 + sin(enemy.flash * PI) * 0.13
 		var arm: Node3D = enemy.art.arms[1]
 		if enemy.windup > 0.0:
 			enemy.windup = maxf(0.0, enemy.windup - delta)
@@ -507,7 +526,7 @@ func update_hud() -> void:
 		hud.objective.text = "%s · Franchis la grande porte." % gate.title
 	elif mode == Mode.FIGHT:
 		var remaining := enemies.size()
-		hud.objective.text = "Élimine le dernier ennemi." if remaining == 1 else "Ennemis restants   %s" % remaining
+		hud.objective.text = "Élimine le dernier ange ennemi." if remaining == 1 else "Anges ennemis restants   %s" % remaining
 	else:
 		hud.objective.text = "Arène nettoyée. Franchis la porte ouverte."
 		hud.hint.text = "%s   ·   Échap : Pause" % status

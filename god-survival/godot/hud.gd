@@ -8,7 +8,7 @@ signal leave
 const GOLD := Color("#ebc685")
 const PAPER := Color("#f0eee7")
 const MUTED := Color("#bfc8d0")
-const PANEL := Color("#111722ea")
+const PANEL := Color("#1c2943ee")
 
 var menu: PanelContainer
 var menu_detail: Label
@@ -146,5 +146,5 @@ func flat(color: Color, border := Color.TRANSPARENT) -> StyleBoxFlat:
 	style.bg_color = color
 	style.border_color = border
 	style.set_border_width_all(1)
-	style.set_corner_radius_all(3)
+	style.set_corner_radius_all(9)
 	return style
