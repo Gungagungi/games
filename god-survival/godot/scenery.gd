@@ -235,15 +235,15 @@ static func figure(parent: Node3D, rank: int, enemy := false, boss := false) -> 
 	var feather_color := IVORY
 	if enemy:
 		hue = Color("#ff986b") if boss else Color("#ff796b")
-		cloth_color = Color("#5d405c") if boss else Color("#433e6e")
-		feather_color = Color("#e7af88") if boss else Color("#ada2ca")
+		cloth_color = Color("#12131b") if boss else Color.WHITE
+		feather_color = Color("#327aff") if boss else Color("#ffbf32")
 	elif rank > 0:
 		var hues := [Color("#8ee4fa"), Color("#cab5f9"), Color("#ffa778"), Color("#fff1c0")]
 		hue = hues[(rank - 1) % hues.size()]
 		cloth_color = cloth_color.lerp(hue, 0.62)
 	var cloth := material(cloth_color)
-	var sash := material(cloth_color.darkened(0.35))
-	var feather := material(feather_color)
+	var sash := material(cloth_color.darkened(0.08 if enemy and not boss else 0.35))
+	var feather := material(feather_color, 0.35 if enemy and not boss else 0.0)
 	feather.vertex_color_use_as_albedo = true
 	var accent := material(Color("#d4a454"), 0.53)
 	var light := material(hue, 0.12, 0.72)
