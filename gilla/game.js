@@ -1573,7 +1573,6 @@ function draw() {
   let reflection;
   if (level.mirror && camera.z > level.mirror.z && Math.abs(camera.x-level.mirror.x0) < 30) {
     reflection = vertices.slice();
-    reflection.monsters = vertices.monsters?.slice();
     characterModel(reflection,{legless:true,swimming,type:round.role === "griner" ? "griner" : "bot",
       x:player.x,y:player.height,z:player.z,home:player,angle:player.yaw,
       scale:.85,color:PALETTE[colorIndex][1],hat:round.hat,goggles:round.goggles,mask:round.mask,
